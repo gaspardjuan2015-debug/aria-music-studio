@@ -1,0 +1,5 @@
+Upstream: https://github.com/ZFTurbo/Music-Source-Separation-Training
+Commit: 050cae7345f4ac1e1e27e066c2c5cdc0a2cdb679
+Files: models/scnet/__init__.py, scnet.py, separation.py (unmodified)
+Original SCNet: https://github.com/starrytong/SCNet
+Licenses included.

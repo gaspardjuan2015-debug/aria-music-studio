@@ -1,0 +1,64 @@
+# Python & virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+.venv-gpu/
+*.egg-info/
+
+# Bundled runtimes, models, caches, and local user data (never commit to GitHub)
+models/
+runtime/
+runtime-cache/
+bin/
+data/
+release/
+
+# Large binaries, weights, audio/video media, archives, and shortcuts
+*.exe
+*.dll
+*.so
+*.dylib
+*.onnx
+*.ckpt
+*.pth
+*.pt
+*.safetensors
+*.wav
+*.mp3
+*.flac
+*.m4a
+*.aac
+*.ogg
+*.opus
+*.wma
+*.webm
+*.mp4
+*.zip
+*.7z
+*.rar
+*.lnk
+
+# Local logs, PIDs, and temp files
+*.log
+*.pid
+*.tmp
+server.pid
+server.log
+server-error.log
+
+# Local test artifacts & lab runs containing machine-specific paths or media
+tests/archived-runs/
+tests/gpu-lab/
+tests/mdx512/
+tests/scnet-lab/
+tests/stem-browser/
+tests/stem-lab/
+tests/*.json
+!tests/v131-stress-verification.json
+
+# OS / Editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

@@ -1,0 +1,87 @@
+{
+  "version": "1.3.1",
+  "timestamp": "2026-12-14 14:08:53",
+  "tests": {
+    "config_version": {
+      "passed": true,
+      "version": "1.3.1"
+    },
+    "upload_empty_cleanup": {
+      "passed": true,
+      "status": 400
+    },
+    "corrupt_job_isolation": {
+      "passed": true,
+      "list_status": 200,
+      "single_status": 500
+    },
+    "source_id_as_job_404": {
+      "passed": true,
+      "status": 404
+    },
+    "inst_hq3_180s_plus2_wav": {
+      "passed": true,
+      "compute": "cuda",
+      "engine": "UVR MDX-Net · GPU · NVIDIA GeForce RTX 5060 Ti",
+      "separation_seconds": 23.238,
+      "wall_seconds": 115.89,
+      "duration": 180.0,
+      "polls": 858,
+      "list_polls": 332,
+      "http_500": 0,
+      "export": "stress_180s_伴奏_+2st.wav"
+    },
+    "inst_hq3_180s_minus2_mp3": {
+      "passed": true,
+      "compute": "cuda",
+      "separation_seconds": 28.026,
+      "wall_seconds": 91.11,
+      "polls": 521,
+      "export": "stress_180s_伴奏_-2st.mp3"
+    },
+    "inst_hq3_scnet_180s_minus2_flac_zip": {
+      "passed": true,
+      "mdx_compute": "cuda",
+      "mdx_seconds": 25.91,
+      "scnet_compute": "cuda",
+      "scnet_seconds": 74.111,
+      "scnet_peak_vram_mb": 2121.5,
+      "wall_seconds": 240.98,
+      "polls": 1366,
+      "http_500": 0,
+      "zip_entries": [
+        "01_鼓_原調.wav",
+        "02_貝斯.wav",
+        "03_其他樂器.wav",
+        "04_殘留人聲.wav"
+      ],
+      "export": "stress_180s_伴奏_-2st.flac"
+    },
+    "kara2_180s_minus2_wav": {
+      "passed": true,
+      "compute": "cuda",
+      "engine": "UVR MDX-Net · GPU · NVIDIA GeForce RTX 5060 Ti",
+      "separation_seconds": 11.44,
+      "wall_seconds": 50.46,
+      "polls": 446,
+      "list_polls": 139,
+      "http_500": 0
+    },
+    "cancel_and_retry_cleanup": {
+      "passed": true,
+      "compute": "cuda",
+      "separation_seconds": 3.512,
+      "stale_purged": true
+    }
+  },
+  "hardware": {
+    "mode": "cuda",
+    "label": "GPU · NVIDIA GeForce RTX 5060 Ti",
+    "gpu": "NVIDIA GeForce RTX 5060 Ti",
+    "torch": "2.11.0+cu128",
+    "cuda": "12.8",
+    "onnxruntime": "1.26.0",
+    "validation": "availability"
+  },
+  "all_passed": true
+}
