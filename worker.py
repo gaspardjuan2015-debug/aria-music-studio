@@ -76,6 +76,10 @@ def main(path):
         if last_exc is not None:
             print(f'Warning: skipped transient status.json lock ({last_exc})',flush=True)
     try:
+        min_disk_mb=300 if spec.get('action')=='original' else (2048 if spec.get('pitch_mode')=='stems' else 1024)
+        free_mb=shutil.disk_usage(path).free/(1024*1024)
+        if free_mb<min_disk_mb:
+            raise RuntimeError(f'硬碟剩餘空間不足（目前僅剩 {int(free_mb)} MB，此任務至少需要 {min_disk_mb} MB），請清理磁碟空間後再試。')
         update(stage='讀取本機音訊' if spec.get('input_path') else '檢查免費音源',step=0)
         source=spec.get('input_path')
         expected_duration=None
@@ -275,6 +279,12 @@ def main(path):
         name=f"{title}_伴奏_{signed}st.{spec['format']}"
         codecs={'wav':['-c:a','pcm_s24le'],'flac':['-c:a','flac'],'mp3':['-c:a','libmp3lame','-b:a','320k']}
         command([BIN/'ffmpeg.exe','-hide_banner','-loglevel','error','-y','-i',path/'preview.wav',*codecs[spec['format']],path/name])
+        if spec['semitones']==0 and spec.get('pitch_mode')!='stems':
+            update(export_instrumental=name)
+        else:
+            inst_export_name=f"{title}_原調伴奏.{spec['format']}"
+            command([BIN/'ffmpeg.exe','-hide_banner','-loglevel','error','-y','-i',path/'instrumental.wav',*codecs[spec['format']],path/inst_export_name])
+            update(export_instrumental=inst_export_name)
         if spec.get('pitch_mode')=='stems':
             for kind,label in [('direct','A_整首'),('remixed','B_分軌')]:
                 export_name=f"{title}_{label}_{signed}st.{spec['format']}"
@@ -292,7 +302,8 @@ def main(path):
         traceback.print_exc()
         raw=str(e)
         hint='處理失敗，請重試或展開工作記錄。'
-        if any(x in raw.lower() for x in ('geo','country','region','地區')): hint='此音源在目前地區無法取得，請改用其他免費音源或本機檔案。'
+        if '硬碟剩餘空間不足' in raw or 'no space left' in raw.lower(): hint=raw if '硬碟剩餘空間不足' in raw else '硬碟剩餘空間不足，請清理磁碟空間後再試。'
+        elif any(x in raw.lower() for x in ('geo','country','region','地區')): hint='此音源在目前地區無法取得，請改用其他免費音源或本機檔案。'
         elif any(x in raw.lower() for x in ('sign in','login','403','bot','會員','登入')): hint='來源要求登入、會員或拒絕下載。請改用可免費取得的歌曲，或匯入本機音訊。'
         elif any(x in raw.lower() for x in ('unsupported url','404','not available','unavailable')): hint='網址無法取得音訊，可能已下架或不受支援。請確認是單曲／影片頁面。'
         update(state='failed',stage='未能完成',error=hint,detail=raw[-1800:],progress=None)

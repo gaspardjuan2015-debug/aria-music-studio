@@ -1,5 +1,5 @@
 """Aria Studio: loopback-only orchestration, with one cancellable audio worker."""
-import json, os, secrets, shutil, subprocess, sys, threading, time, uuid
+import json, os, re, secrets, shutil, subprocess, sys, threading, time, uuid
 from pathlib import Path
 from urllib.parse import urlparse
 from fastapi import FastAPI, UploadFile, File, HTTPException, Request
@@ -14,7 +14,12 @@ DATA = ROOT / 'data'
 DATA.mkdir(exist_ok=True)
 TOKEN = secrets.token_urlsafe(32)
 PORT = int(os.environ.get('ARIA_PORT', '18749'))
-HARDWARE = {'mode':'cpu','label':'CPU'}
+REPO_URL = 'https://github.com/gaspardjuan2015-debug/aria-music-studio'
+MIN_DISK_UPLOAD_MB = 512
+MIN_DISK_ORIGINAL_MB = 300
+MIN_DISK_DIRECT_MB = 1024
+MIN_DISK_STEMS_MB = 2048
+HARDWARE = {'mode':'cpu','label':'CPU','reason':'未偵測到受支援的 NVIDIA CUDA 獨立顯卡（AMD／Intel 顯卡目前不支援 GPU 加速），將自動改用 CPU 進行分離。'}
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 lock = threading.RLock()
 processes = {}
@@ -133,18 +138,37 @@ class Job(BaseModel):
     compute: str = 'auto'
     pitch_mode: str = 'direct'
 
+def disk_free_mb(path=DATA):
+    return shutil.disk_usage(path).free / (1024 * 1024)
+
+def required_disk_mb(action, pitch_mode):
+    if action == 'original':
+        return MIN_DISK_ORIGINAL_MB
+    return MIN_DISK_STEMS_MB if pitch_mode == 'stems' else MIN_DISK_DIRECT_MB
+
+def ensure_disk_space(min_mb, task_label):
+    free_mb = disk_free_mb(DATA)
+    if free_mb < min_mb:
+        raise HTTPException(507, f'硬碟剩餘空間不足（目前僅剩 {int(free_mb)} MB，{task_label}至少需要 {min_mb} MB），請清理磁碟空間後再試。')
+
+def clean_download_stem(title):
+    return re.sub(r'[<>:"/\\|?*\x00-\x1f]', '_', Path(title or 'Aria').stem).strip(' .')[:75] or 'Aria'
+
 @app.get('/api/config')
 def config():
-    return {'name':'Aria Studio','version':'1.3.1','token':TOKEN,'pid':os.getpid(),'root':str(ROOT),'python':sys.executable,'engine':'UVR MDX-Net · '+HARDWARE['label'],'hardware':HARDWARE,
+    return {'name':'Aria Studio','version':'1.3.2','repo_url':REPO_URL,'token':TOKEN,'pid':os.getpid(),'root':str(ROOT),'python':sys.executable,'engine':'UVR MDX-Net · '+HARDWARE['label'],'hardware':HARDWARE,
         'mdx_settings':{'segment_size':512,'overlap':'UVR Default'},
         'instrument_model':{'id':MODEL_ID,'label':MODEL_LABEL,'ready':instruments_ready(ROOT)},
         'model':MODEL,'model_ready':(ROOT/'models'/MODEL).exists(),
         'models':[{'id':name,**info,'ready':(ROOT/'models'/name).exists()} for name,info in MODELS.items()],
         'rubberband_ready':(ROOT/'bin/rubberband.exe').exists(),
+        'disk_free_mb':int(disk_free_mb(DATA)),
+        'min_disk_mb':{'upload':MIN_DISK_UPLOAD_MB,'original':MIN_DISK_ORIGINAL_MB,'direct':MIN_DISK_DIRECT_MB,'stems':MIN_DISK_STEMS_MB},
         'output_dir':str(DATA), 'max_mb':500}
 
 @app.post('/api/upload')
 async def upload(file: UploadFile = File(...)):
+    ensure_disk_space(MIN_DISK_UPLOAD_MB, '匯入音訊')
     ext = Path(file.filename or '').suffix.lower()
     if ext not in ('.wav','.mp3','.flac','.m4a','.aac','.ogg','.opus','.wma','.aif','.aiff','.mp4','.webm'):
         raise HTTPException(400, '請選擇 WAV、MP3、FLAC、M4A 或其他常見音訊檔')
@@ -174,10 +198,11 @@ def create_job(job: Job):
     if job.compute not in ('auto','cpu'): raise HTTPException(400,'未知運算模式')
     if job.action not in ('accompaniment','original'): raise HTTPException(400,'未知工作類型')
     if job.action=='accompaniment':
-        if job.pitch_mode=='stems' and not instruments_ready(ROOT): raise HTTPException(400,'樂器模型未就緒，請還原 models/scnet_xl_ihf 或關閉實驗開關')
+        if job.pitch_mode=='stems' and not instruments_ready(ROOT): raise HTTPException(400,f'找不到樂器分軌模型（SCNet XL IHF），請先至 GitHub（{REPO_URL}）下載對應模型並放入 models/scnet_xl_ihf/，或關閉實驗開關')
         if job.format not in ('wav','flac','mp3'): raise HTTPException(400,'匯出格式不支援')
         if job.model not in MODELS: raise HTTPException(400,'此模型尚未支援，請選擇工作區中的已驗證模型')
-        if not (ROOT/'models'/job.model).exists(): raise HTTPException(400,'所選模型檔案遺失，請檢查 models 資料夾')
+        if not (ROOT/'models'/job.model).exists(): raise HTTPException(400,f'找不到模型檔案（{job.model}），請先至 GitHub（{REPO_URL}）依 README 說明下載對應模型並放入 models/ 資料夾')
+    ensure_disk_space(required_disk_mb(job.action, job.pitch_mode), '下載原曲' if job.action=='original' else ('樂器分軌伴奏製作' if job.pitch_mode=='stems' else '製作伴奏'))
     with lock:
         if has_active_job(): raise HTTPException(409,'已有工作正在處理')
         if job.source_id:
@@ -280,7 +305,13 @@ def cancel(jid: str):
 @app.post('/api/jobs/{jid}/retry')
 def retry(jid: str):
     path=folder(jid)
-    read_job_spec(path)
+    spec=read_job_spec(path)
+    action=spec.get('action','accompaniment')
+    pitch_mode=spec.get('pitch_mode','direct')
+    if action=='accompaniment':
+        if pitch_mode=='stems' and not instruments_ready(ROOT): raise HTTPException(400,f'找不到樂器分軌模型（SCNet XL IHF），請先至 GitHub（{REPO_URL}）下載對應模型並放入 models/scnet_xl_ihf/')
+        if spec.get('model') and not (ROOT/'models'/spec['model']).exists(): raise HTTPException(400,f'找不到模型檔案（{spec["model"]}），請先至 GitHub（{REPO_URL}）依 README 說明下載對應模型並放入 models/ 資料夾')
+    ensure_disk_space(required_disk_mb(action, pitch_mode), '下載原曲' if action=='original' else ('樂器分軌伴奏製作' if pitch_mode=='stems' else '製作伴奏'))
     with lock:
         if read_status(path)['state']=='complete': raise HTTPException(400,'已完成，請建立新的製作版本')
         if has_active_job(): raise HTTPException(409,'另一首歌曲正在處理，請先完成或取消')
@@ -299,15 +330,32 @@ def retry(jid: str):
 @app.get('/api/jobs/{jid}/audio/{kind}')
 def audio(jid: str, kind: str, download: bool=False):
     path=folder(jid)
+    spec=read_job_spec(path)
     state=read_status(path)
     names={'original':'original.wav','instrumental':'instrumental.wav','preview':'preview.wav','export':state.get('export',''),
+           'export_instrumental':state.get('export_instrumental',''),
            'direct':'direct.wav','remixed':'remixed.wav','export_direct':state.get('export_direct',''),'export_remixed':state.get('export_remixed','')}
-    if kind not in names or not names[kind]: raise HTTPException(404,'音訊尚未準備完成')
+    if kind not in names: raise HTTPException(404,'音訊尚未準備完成')
     name=names[kind]
+    download_name=name
+    if download and kind=='original':
+        if spec.get('action')=='original' and state.get('export') and (path/state['export']).is_file():
+            name=state['export']
+            download_name=name
+        else:
+            download_name=clean_download_stem(state.get('title') or spec.get('title'))+'_原曲.wav'
+    elif download and kind=='instrumental':
+        exp_inst=state.get('export_instrumental','')
+        if exp_inst and (path/exp_inst).is_file():
+            name=exp_inst
+            download_name=exp_inst
+        else:
+            download_name=clean_download_stem(state.get('title') or spec.get('title'))+'_原調伴奏.wav'
+    if not name: raise HTTPException(404,'音訊尚未準備完成')
     f=path/name
     if not f.is_file(): raise HTTPException(404,'音訊尚未準備完成')
     if kind not in ('original','instrumental') and state['state']!='complete': raise HTTPException(409,'音訊還在處理')
-    return FileResponse(f,filename=name if download else None)
+    return FileResponse(f,filename=download_name if download else None)
 
 @app.get('/api/jobs/{jid}/log')
 def log(jid: str):

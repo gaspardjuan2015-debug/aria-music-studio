@@ -6,7 +6,7 @@ def probe(quick=False):
         import torch
         import onnxruntime as ort
         if not torch.cuda.is_available():
-            return {'mode':'cpu','label':'CPU','reason':'未偵測到可用的 NVIDIA CUDA 顯卡'}
+            return {'mode':'cpu','label':'CPU','reason':'未偵測到受支援的 NVIDIA CUDA 獨立顯卡（AMD／Intel 顯卡目前不支援 GPU 加速），將自動改用 CPU 進行分離。'}
         ort.preload_dlls()
         if 'CUDAExecutionProvider' not in ort.get_available_providers():
             raise RuntimeError('ONNX CUDA 引擎不可用')

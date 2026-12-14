@@ -1,6 +1,23 @@
 # Changelog
 
-本文件記錄 **Aria Studio** 自 v1.0.0 至 v1.3.1 的功能演進、工程架構調整與問題修復。詳細自動化與實機驗證紀錄請見 [`docs/VERIFICATION.md`](docs/VERIFICATION.md)。
+本文件記錄 **Aria Studio** 自 v1.0.0 至 v1.3.2 的功能演進、工程架構調整與問題修復。詳細自動化與實機驗證紀錄請見 [`docs/VERIFICATION.md`](docs/VERIFICATION.md)。
+
+---
+
+## [1.3.2] — 2026-12-14（PRD 邊界盤點與所見即所得匯出升級）
+
+### Added & Changed
+- **所見即所得「匯出目前試聽版本」**：
+  - `web/app.js`、`app.py`、`worker.py`：在「03 試聽你的新版本」切換 **原曲／原調伴奏／轉調伴奏／A 整首／B 分軌** 時，右下角匯出按鈕文字與下載連結同步切換，確保下載檔案與當下試聽版本 100% 一致（並為原調伴奏產生對應匯出格式檔案，同時相容舊版紀錄）。
+- **非 NVIDIA 顯卡（AMD／Intel／無獨顯）明確提示**：
+  - `hardware.py`、`web/index.html`、`web/app.js`：明確告知目前僅支援 NVIDIA CUDA 顯卡，偵測不到相容 GPU（含 AMD／Intel 顯卡）時自動切回 CPU 並於工作區清楚提示。
+- **找不到模型檔案導引至 GitHub 下載**：
+  - `app.py`、`web/app.js`：開啟程式或開始製作時若偵測缺少 `UVR MDX-Net` 或 `SCNet XL IHF` 模型檔，顯示明確缺檔名稱並導引至 GitHub `aria-music-studio` 依 README 說明下載。
+- **硬碟剩餘空間不足前置檢查**：
+  - `app.py`、`worker.py`：於匯入（≥ 512 MB）、下載原曲（≥ 300 MB）、製作伴奏（≥ 1024 MB）、樂器四軌分軌轉調（≥ 2048 MB）及重試前先檢查剩餘磁碟空間，不足時回傳 HTTP `507` 與具體剩餘容量提示，避免中途寫入失敗。
+
+### Verified
+- 新增 `tests/verify_v132_specs.py`（7 項自動化驗收測試全數通過，涵蓋所見即所得下載路由、AMD/Intel CPU 退回提示、缺模型 GitHub 導引、低磁碟空間 HTTP 507 攔截、以及 JS/Python 語法檢查）。
 
 ---
 
