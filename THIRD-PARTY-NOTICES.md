@@ -15,6 +15,8 @@ Aria Studio 的核心原始碼（`app.py`、`worker.py`、`hardware.py`、`instr
 | **UVR MDX-Net 模型（Inst HQ 3 / KARA 2）** | **MIT** | 模型與參數資料來源：[Anjok07/ultimatevocalremovergui](https://github.com/Anjok07/ultimatevocalremovergui)、[TRvlvr/model_repo](https://github.com/TRvlvr/model_repo)、[TRvlvr/application_data](https://github.com/TRvlvr/application_data)。保留原始模型檔名（`UVR-MDX-NET-Inst_HQ_3.onnx`、`UVR_MDXNET_KARA_2.onnx`），由使用者自行放置於 `models/`。感謝 UVR 與 Anjok07 等開發者。 |
 | **yt-dlp / yt-dlp-ejs** | **Unlicense** | [yt-dlp/yt-dlp](https://github.com/yt-dlp/yt-dlp) — 用於取得支援平台之公開免費單曲音訊。 |
 | **FastAPI / Uvicorn / Pydantic / NumPy / SciPy / SoundFile** | **MIT / BSD** | 詳見 `requirements-lock.txt`、`requirements-gpu-lock.txt` 及各套件之授權文件。 |
+| **Plus Jakarta Sans（含 `ss03` Lingkar）** | **SIL OFL 1.1** | [tokotype/PlusJakartaSans](https://github.com/tokotype/PlusJakartaSans) — 隨附離線變體字型檔 `web/fonts/PlusJakartaSans-Variable.woff2`，負責西文與數字排版。 |
+| **IBM Plex Sans TC（Light / Regular / Medium 子集）** | **SIL OFL 1.1** | [IBM/plex](https://github.com/IBM/plex)（`@ibm/plex-sans-tc`） — 隨附介面子集化離線字型檔 `web/fonts/IBMPlexSansTC-{300,400,500}.woff2`，負責繁體中文 UI 排版。 |
 | **PyTorch / ONNX Runtime** | **BSD-3 / MIT** | [PyTorch](https://pytorch.org/)、[ONNX Runtime](https://onnxruntime.ai/)；GPU 版使用官方 PyTorch CUDA wheels（NVIDIA CUDA / cuDNN 授權依官方發行條款適用）。 |
 
 ---

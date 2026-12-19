@@ -1,1 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="a" x2="1" y2="1"><stop stop-color="#e3dcff"/><stop offset="1" stop-color="#a999db"/></linearGradient></defs><rect width="64" height="64" rx="19" fill="url(#a)"/><text x="29" y="49" text-anchor="middle" font-family="Georgia,serif" font-style="italic" font-size="58" fill="#272136">a</text></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <radialGradient id="aura" cx="25%" cy="20%" r="90%">
+      <stop offset="0%" stop-color="#a5b4fc" stop-opacity="0.55"/>
+      <stop offset="55%" stop-color="#18181b"/>
+      <stop offset="100%" stop-color="#09090b"/>
+    </radialGradient>
+  </defs>
+  <rect width="64" height="64" rx="18" fill="url(#aura)"/>
+  <path d="M22 39V25m6 19V20m6 22V24m6 16V26m6 11v-8" stroke="#ffffff" stroke-width="4" stroke-linecap="round" fill="none"/>
+</svg>

@@ -1,5 +1,5 @@
 """Real audio pipeline. All inputs and stems stay on this computer."""
-import json, os, re, shutil, subprocess, sys, time, traceback
+import json, os, re, shutil, subprocess, sys, threading, time, traceback
 from pathlib import Path
 from fractions import Fraction
 ROOT=Path(__file__).resolve().parent
@@ -47,34 +47,36 @@ def main(path):
     spec=json.loads((path/'job.json').read_text('utf-8'))
     state={'state':'running','stage':'準備音訊','progress':None,'title':spec['title'],'started':time.time(),
         'semitones':spec['semitones'],'format':spec['format'],'model':spec['model'],'action':spec.get('action','accompaniment')}
+    state_lock=threading.RLock()
     def update(**kwargs):
-        state.update(kwargs)
-        payload=json.dumps(state,ensure_ascii=False)
-        target=path/'status.json'
-        temp=path/f'status.{os.getpid()}.tmp'
-        terminal=kwargs.get('state') in ('complete','failed','cancelled')
-        retries=25 if terminal else 12
-        written=False
-        last_exc=None
-        for attempt in range(retries):
+        with state_lock:
+            state.update(kwargs)
+            payload=json.dumps(state,ensure_ascii=False)
+            target=path/'status.json'
+            temp=path/f'status.{os.getpid()}.{threading.get_ident()}.tmp'
+            terminal=kwargs.get('state') in ('complete','failed','cancelled')
+            retries=25 if terminal else 12
+            written=False
+            last_exc=None
+            for attempt in range(retries):
+                try:
+                    if not written or not temp.exists():
+                        temp.write_text(payload,'utf-8')
+                        written=True
+                    temp.replace(target)
+                    return
+                except (PermissionError, OSError) as exc:
+                    last_exc=exc
+                    time.sleep(min(0.02*(2**min(attempt,4)),0.25))
             try:
-                if not written or not temp.exists():
-                    temp.write_text(payload,'utf-8')
-                    written=True
-                temp.replace(target)
-                return
-            except (PermissionError, OSError) as exc:
-                last_exc=exc
-                time.sleep(min(0.02*(2**min(attempt,4)),0.25))
-        try:
-            temp.unlink(missing_ok=True)
-        except OSError:
-            pass
-        if terminal and last_exc is not None:
-            print(f'Warning: failed to persist terminal status.json after {retries} retries: {last_exc}',flush=True)
-            raise last_exc
-        if last_exc is not None:
-            print(f'Warning: skipped transient status.json lock ({last_exc})',flush=True)
+                temp.unlink(missing_ok=True)
+            except OSError:
+                pass
+            if terminal and last_exc is not None:
+                print(f'Warning: failed to persist terminal status.json after {retries} retries: {last_exc}',flush=True)
+                raise last_exc
+            if last_exc is not None:
+                print(f'Warning: skipped transient status.json lock ({last_exc})',flush=True)
     try:
         min_disk_mb=300 if spec.get('action')=='original' else (2048 if spec.get('pitch_mode')=='stems' else 1024)
         free_mb=shutil.disk_usage(path).free/(1024*1024)
@@ -111,7 +113,7 @@ def main(path):
                 if (info.get('duration') or 0)>1800: raise RuntimeError('第一版支援 30 分鐘以內的單首音訊。')
                 update(title=info.get('title','網址歌曲'))
                 expected_duration=info.get('duration')
-                info=ydl.extract_info(spec['url'],download=True)
+                info=ydl.process_ie_result(info,download=True)
                 source=ydl.prepare_filename(info)
             if not Path(source).exists(): raise RuntimeError('音源未提供可免費下載的完整檔案。')
         update(stage='整理音訊',progress=None,step=0)
@@ -148,7 +150,7 @@ def main(path):
                 separation_applied=False,pitch_applied=False,original_format=ext[1:].upper(),original_codec=codec,
                 remuxed=has_video,source_cached=bool(cache),preservation='音訊未重編碼；已移除影片畫面' if has_video else '保留來源音訊檔案，未重編碼')
             return
-        update(duration=meta.duration,stage='載入 UVR 伴奏模型',step=1)
+        update(duration=meta.duration,prep_seconds=round(time.time()-state['started'],3),stage='載入 UVR 伴奏模型',step=1)
         from audio_separator.separator import Separator
         import torch
         import onnxruntime as ort
@@ -273,6 +275,7 @@ def main(path):
         if torch.cuda.is_available(): torch.cuda.empty_cache()
         from instrument_pitch import process as process_pitch
         tracks=process_pitch(ROOT,path,spec,device,update,command)
+        export_started=time.perf_counter()
         update(stage='製作匯出檔',step=3,progress=None)
         title=re.sub(r'[<>:"/\\|?*\x00-\x1f]','_',Path(state['title']).stem).strip(' .')[:75] or 'Aria'
         signed=f"{spec['semitones']:+d}" if spec['semitones'] else '0'
@@ -297,7 +300,9 @@ def main(path):
             waveforms[kind]=[float(np.max(x)) if len(x) else 0 for x in np.array_split(mono,180)]
         peaks=waveforms['preview']
         update(state='complete',stage='伴奏已準備好',progress=100,step=4,export=name,peaks=peaks,
-            waveforms=waveforms,duration=len(data)/sr,elapsed=round(time.time()-state['started'],1))
+            waveforms=waveforms,duration=len(data)/sr,
+            export_seconds=round(time.perf_counter()-export_started,3),
+            elapsed=round(time.time()-state['started'],1))
     except Exception as e:
         traceback.print_exc()
         raw=str(e)
