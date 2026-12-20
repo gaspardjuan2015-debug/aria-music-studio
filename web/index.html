@@ -6,6 +6,7 @@
   <title>Aria Studio — 讓音樂，適合你的聲音</title>
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/i18n.js" defer></script>
   <script src="/static/app.js" defer></script>
 </head>
 <body>
@@ -22,21 +23,32 @@
           <span class="brand-text">Aria Studio</span>
         </a>
         <nav class="nav-links" aria-label="主要導覽">
-          <button class="nav-link active" id="workspaceNav" type="button">工作室</button>
-          <button class="nav-link" id="historyNav" type="button">最近製作</button>
+          <button class="nav-link active" id="workspaceNav" type="button" data-i18n="nav_workspace">工作室</button>
+          <button class="nav-link" id="historyNav" type="button" data-i18n="nav_history">最近製作</button>
         </nav>
       </div>
 
       <div class="nav-right">
-        <button id="compactHistory" class="compact-nav" type="button" aria-label="最近製作" title="最近製作">
+        <button id="compactHistory" class="compact-nav" type="button" aria-label="最近製作" data-i18n-aria="nav_history" data-i18n-title="nav_history" title="最近製作">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
         </button>
         <div class="engine-pill" id="enginePill">
           <i class="status-dot" aria-hidden="true"></i>
-          <span id="engineStatus">檢查引擎中…</span>
+          <span id="engineStatus" data-i18n="engine_checking">檢查引擎中…</span>
         </div>
-        <button class="btn-pill-light" id="settingsBtn" type="button">引擎設定</button>
-        <button id="compactSettings" class="compact-nav" type="button" aria-label="引擎與偏好設定" title="引擎與偏好設定">
+        <div class="lang-wrap" id="langWrap">
+          <button class="lang-btn" id="langBtn" type="button" aria-haspopup="listbox" aria-expanded="false" aria-label="切換語言" data-i18n-aria="lang_aria" title="Language">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="9"/>
+              <path d="M3 12h18"/>
+              <path d="M12 3a14 14 0 0 1 0 18"/>
+              <path d="M12 3a14 14 0 0 0 0 18"/>
+            </svg>
+          </button>
+          <ul class="lang-menu" id="langMenu" role="listbox" aria-label="Languages"></ul>
+        </div>
+        <button class="btn-pill-light" id="settingsBtn" type="button" data-i18n="nav_settings">引擎設定</button>
+        <button id="compactSettings" class="compact-nav" type="button" aria-label="引擎與偏好設定" data-i18n-aria="nav_settings_aria" data-i18n-title="nav_settings_aria" title="引擎與偏好設定">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c0 .66.26 1.3.73 1.77.47.47 1.11.73 1.77.73H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
         </button>
       </div>
@@ -58,19 +70,19 @@
               <span class="mini-num">01</span>
             </div>
           </div>
-          <span class="step-label">匯入歌曲</span>
+          <span class="step-label" data-i18n="step_1">匯入歌曲</span>
         </button>
         <button class="step" type="button" data-goto="2">
           <div class="node">02</div>
-          <span class="step-label">調性與設定</span>
+          <span class="step-label" data-i18n="step_2">調性與設定</span>
         </button>
         <button class="step" type="button" data-goto="3">
           <div class="node">03</div>
-          <span class="step-label">處理進度</span>
+          <span class="step-label" data-i18n="step_3">處理進度</span>
         </button>
         <button class="step" type="button" data-goto="4">
           <div class="node">04</div>
-          <span class="step-label">試聽與匯出</span>
+          <span class="step-label" data-i18n="step_4">試聽與匯出</span>
         </button>
       </nav>
     </div>
@@ -80,15 +92,15 @@
       <!-- STEP 01: Import -->
       <section class="view active" id="view1" aria-labelledby="sourceHeading">
         <div class="head">
-          <h1 id="sourceHeading">匯入你要處理的歌曲</h1>
-          <p>選擇本機音檔，或貼上公開網址直接抓取原曲</p>
+          <h1 id="sourceHeading" data-i18n="s1_heading">匯入你要處理的歌曲</h1>
+          <p data-i18n="s1_sub">選擇本機音檔，或貼上公開網址直接抓取原曲</p>
         </div>
 
         <div class="tab-row">
           <div class="tabs seg-group" id="srcTabs" role="tablist" aria-label="匯入方式">
             <span class="seg-thumb" aria-hidden="true"></span>
-            <button id="fileTab" class="sel" role="tab" aria-selected="true" aria-controls="filePane" type="button">本機音訊</button>
-            <button id="urlTab" role="tab" aria-selected="false" aria-controls="urlPane" type="button">貼上網址 ↗</button>
+            <button id="fileTab" class="sel" role="tab" aria-selected="true" aria-controls="filePane" type="button" data-i18n="src_file">本機音訊</button>
+            <button id="urlTab" role="tab" aria-selected="false" aria-controls="urlPane" type="button" data-i18n="src_url">貼上網址 ↗</button>
           </div>
         </div>
 
@@ -100,52 +112,52 @@
               </span>
               <span class="disc-plus" id="dropPlus">＋</span>
             </span>
-            <strong id="fileTitle">拖曳音檔至此，或點一下選擇</strong>
-            <span id="fileDescription" class="drop-sub">音訊僅於本機 127.0.0.1 處理，絕不上傳雲端</span>
+            <strong id="fileTitle" data-i18n="drop_title">拖曳音檔至此，或點一下選擇</strong>
+            <span id="fileDescription" class="drop-sub" data-i18n="drop_sub">音訊僅於本機 127.0.0.1 處理，絕不上傳雲端</span>
             <span class="fmt-line">WAV · MP3 · FLAC · M4A · MP4</span>
           </button>
           <input type="file" id="fileInput" accept="audio/*,.mp4,.webm" hidden>
         </div>
 
         <div id="urlPane" class="url-pane" role="tabpanel" aria-labelledby="urlTab" hidden>
-          <p class="url-sub">支援 YouTube · bilibili · 網易雲音樂（免費公開完整單曲）</p>
+          <p class="url-sub" data-i18n="url_sub">支援 YouTube · bilibili · 網易雲音樂（免費公開完整單曲）</p>
           <label for="urlInput" class="sr-only">歌曲網址</label>
           <input type="url" id="urlInput" placeholder="https://www.youtube.com/watch?v=..." autocomplete="off">
           <div class="url-actions">
             <button id="originalBtn" class="btn-pill-light" type="button">
-              <span>下載原曲（不去人聲）</span>
+              <span data-i18n="btn_dl_orig">下載原曲（不去人聲）</span>
               <span>↓</span>
             </button>
             <button id="urlNextBtn" class="btn-pill" type="button">
-              <span>用這首製作伴奏</span>
+              <span data-i18n="btn_url_next">用這首製作伴奏</span>
               <span class="arrow-badge" aria-hidden="true">
                 <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h10M9 4l4 4-4 4"/></svg>
               </span>
             </button>
           </div>
-          <p id="originalHint" class="url-hint">保留來源音訊位元流 · 不分離、不轉調、自動快取複用</p>
+          <p id="originalHint" class="url-hint" data-i18n="url_hint_default">保留來源音訊 · 自動輸出 M4A、自動快取複用</p>
           <div id="originalResult" class="orig-result" hidden>
             <div>
               <strong id="originalTitle"></strong>
               <span id="originalFormat"></span>
             </div>
             <a id="originalSave" class="btn-pill sm-pill" download>
-              <span>儲存原曲</span>
+              <span data-i18n="btn_save_orig">儲存原曲</span>
               <span class="arrow-badge" aria-hidden="true">
                 <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v9M4 9l4 4 4-4"/></svg>
               </span>
             </a>
           </div>
-          <p class="source-note">僅支援公開免費完整單曲；若需會員登入、VIP 或僅含試聽片段，系統會自動攔截並提示原因。</p>
+          <p class="source-note" data-i18n="url_source_note">僅支援公開免費完整單曲；若需會員登入、VIP 或僅含試聽片段，系統會自動攔截並提示原因。</p>
         </div>
 
         <div class="card-footer">
           <div class="meta-line">
             <i class="dot-ok" aria-hidden="true"></i>
-            <span id="sourceFoot">上限 500 MB · 最長 30 分鐘 · 原始檔案保留</span>
+            <span id="sourceFoot" data-i18n="s1_foot_default">上限 500 MB · 最長 30 分鐘 · 原始檔案保留</span>
           </div>
           <button type="button" class="btn-pill" id="toStep2">
-            <span>下一步：調性與設定</span>
+            <span data-i18n="btn_to_s2">下一步：調性與設定</span>
             <span class="arrow-badge" aria-hidden="true">
               <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h10M9 4l4 4-4 4"/></svg>
             </span>
@@ -157,14 +169,22 @@
       <section class="view" id="view2" aria-labelledby="tuningHeading">
         <div class="file-strip">
           <div class="file-strip-info">
-            <strong id="chosenSongName">尚未選擇歌曲</strong>
-            <span id="chosenSongMeta">· 請先於步驟 01 匯入音檔或貼上網址</span>
+            <strong id="chosenSongName" data-i18n="chosen_none">尚未選擇歌曲</strong>
+            <span id="chosenSongMeta" data-i18n="chosen_none_meta">· 請先於步驟 01 匯入音檔或貼上網址</span>
           </div>
-          <button type="button" class="btn-text" data-goto="1">更換歌曲</button>
+          <button type="button" class="btn-text" data-goto="1" data-i18n="btn_change_song">更換歌曲</button>
+        </div>
+
+        <div class="tab-row job-mode-row">
+          <div class="tabs seg-group" id="jobModeTabs" role="tablist" aria-label="製作模式">
+            <span class="seg-thumb" aria-hidden="true"></span>
+            <button id="jobModeAcc" class="sel" role="tab" aria-selected="true" type="button" data-jobmode="accompaniment" data-i18n="mode_acc">伴奏轉調</button>
+            <button id="jobModeBand" role="tab" aria-selected="false" type="button" data-jobmode="band6" data-i18n="mode_band">樂團 6 軌</button>
+          </div>
         </div>
 
         <div class="pitch-box">
-          <h2 id="tuningHeading" class="pitch-title">SEMITONES · 升降調設定（保留原速）</h2>
+          <h2 id="tuningHeading" class="pitch-title" data-i18n="pitch_title">SEMITONES · 升降調設定（保留原速）</h2>
           <div class="dial">
             <button id="minus" class="circ" type="button" aria-label="降低一個半音">−</button>
             <output id="pitchValue" class="big-num" for="pitch">0</output>
@@ -177,19 +197,19 @@
               <span class="seg-thumb" aria-hidden="true"></span>
               <button type="button" data-pitch="-2">−2</button>
               <button type="button" data-pitch="-1">−1</button>
-              <button type="button" data-pitch="0" class="sel">原調</button>
+              <button type="button" data-pitch="0" class="sel" data-i18n="pitch_orig">原調</button>
               <button type="button" data-pitch="1">＋1</button>
               <button type="button" data-pitch="2">＋2</button>
             </div>
-            <button id="resetPitch" class="btn-text reset-link" type="button">重設原調</button>
+            <button id="resetPitch" class="btn-text reset-link" type="button" data-i18n="btn_reset_pitch">重設原調</button>
           </div>
         </div>
 
-        <div class="two-col">
-          <div class="opt-box">
+        <div class="two-col" id="accModelRow">
+          <div class="opt-box" id="accModelBox">
             <div class="opt-head">
-              <label for="model">第一階段 · 伴奏分離模型</label>
-              <span id="modelReady" class="ready-label">檢查模型</span>
+              <label for="model" data-i18n="lbl_model_acc">第一階段 · 伴奏分離模型</label>
+              <span id="modelReady" class="ready-label" data-i18n="badge_check_model">檢查模型</span>
             </div>
             <select id="model" hidden aria-describedby="modelDetail modelDescription">
               <option value="UVR-MDX-NET-Inst_HQ_3.onnx">Inst HQ 3 · 一般伴奏（預設）</option>
@@ -208,35 +228,48 @@
             <p id="modelDescription" class="opt-desc">目前預設的伴奏模型，適合作為第一個比較版本。</p>
           </div>
 
+          <div class="opt-box" id="bandModelBox" hidden>
+            <div class="opt-head">
+              <span data-i18n="lbl_model_band">六軌分離模型</span>
+              <span id="bandModelReady" class="ready-label" data-i18n="badge_check_model">檢查模型</span>
+            </div>
+            <div class="band-model-line">
+              <strong>BS-RoFormer-SW</strong>
+              <button type="button" class="btn-text band-dl-link" id="openBandModelHub" hidden data-i18n="btn_dl_band_hub">前往下載 ↗</button>
+            </div>
+            <div class="opt-sub" data-i18n="band_stems_line">人聲 · 鼓組 · 貝斯 · 吉他 · 鋼琴／鍵盤 · 其他</div>
+            <p class="opt-desc" data-i18n="band_model_desc">一次分離 6 軌，支援排練靜音 (M) / 獨奏 (S) 與整包 ZIP 下載。</p>
+          </div>
+
           <div class="opt-box">
             <div class="opt-head">
-              <label for="format">伴奏匯出格式</label>
-              <span>可隨時切換</span>
+              <label for="format" data-i18n="lbl_format">匯出格式</label>
+              <span data-i18n="badge_switchable">可隨時切換</span>
             </div>
             <select id="format" hidden>
-              <option value="wav">WAV · 24-bit 無損</option>
-              <option value="flac">FLAC · 無損壓縮</option>
-              <option value="mp3">MP3 · 320 kbps</option>
+              <option value="wav" data-i18n="fmt_wav">WAV · 24-bit 無損</option>
+              <option value="flac" data-i18n="fmt_flac">FLAC · 無損壓縮</option>
+              <option value="mp3" data-i18n="fmt_mp3">MP3 · 320 kbps</option>
             </select>
             <div class="cselect" data-for="format">
               <button type="button" class="cselect-btn" aria-haspopup="listbox" aria-expanded="false">
-                <span class="cselect-label">WAV · 24-bit 無損</span>
+                <span class="cselect-label" data-i18n="fmt_wav">WAV · 24-bit 無損</span>
                 <svg class="cselect-chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6l4 4 4-4"/></svg>
               </button>
               <ul class="cselect-menu" role="listbox"></ul>
             </div>
-            <div class="opt-sub">下載時依當下試聽版本對應匯出</div>
+            <div class="opt-sub" id="formatSub" data-i18n="fmt_sub_acc">下載時依當下試聽版本對應匯出</div>
           </div>
         </div>
 
-        <label class="stem-bar" for="stemMode">
+        <label class="stem-bar" for="stemMode" id="accStemBar">
           <div class="stem-bar-copy">
-            <strong>第二階段 · 樂器分軌轉調 <span class="tag">實驗</span></strong>
-            <p id="stemHint">關閉：整首 R3 高品質轉調</p>
-            <p id="stemDetail" class="stem-detail" hidden>
+            <strong><span data-i18n="stem_bar_title">第二階段 · 樂器分軌轉調</span> <span class="tag" data-i18n="tag_exp">實驗</span></strong>
+            <p id="stemHint" data-i18n="stem_hint_off">關閉：整首 R3 高品質轉調</p>
+            <p id="stemDetail" class="stem-detail" hidden data-i18n="stem_detail">
               先完成去人聲，再以 SCNet XL IHF 抓出鼓軌，用「原伴奏 − 鼓」反向相消取得無鼓伴奏後一次轉調，再混回原調鼓。
             </p>
-            <small id="stemReady" class="stem-ready">檢查樂器模型</small>
+            <small id="stemReady" class="stem-ready" data-i18n="stem_ready_check">檢查樂器模型</small>
           </div>
           <span class="switch-wrap">
             <input id="stemMode" type="checkbox" role="switch" aria-describedby="stemHint">
@@ -244,12 +277,23 @@
           </span>
         </label>
 
+        <label class="stem-bar" for="bandKeepDrums" id="bandDrumsBar" hidden>
+          <div class="stem-bar-copy">
+            <strong><span data-i18n="band_drums_title">轉調時保持鼓組原調</span> <span class="tag" data-i18n="tag_rec">推薦</span></strong>
+            <p id="bandDrumsHint" data-i18n="band_drums_on">開啟：升降調時鼓組保留原調打擊感，其餘 5 軌並行 R3 轉調</p>
+          </div>
+          <span class="switch-wrap">
+            <input id="bandKeepDrums" type="checkbox" role="switch" checked>
+            <span class="switch-ui" aria-hidden="true"></span>
+          </span>
+        </label>
+
         <p id="hardwareNotice" class="hardware-notice" hidden></p>
 
         <div class="card-footer">
-          <button type="button" class="btn-text" data-goto="1">← 上一步</button>
+          <button type="button" class="btn-text" data-goto="1" data-i18n="btn_prev">← 上一步</button>
           <button class="btn-pill" id="startBtn" type="button">
-            <span>製作我的伴奏</span>
+            <span data-i18n="btn_start_acc">製作我的伴奏</span>
             <span class="arrow-badge" aria-hidden="true">
               <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h10M9 4l4 4-4 4"/></svg>
             </span>
@@ -271,20 +315,20 @@
           </div>
 
           <span class="job-eyebrow" id="jobEyebrow">READY</span>
-          <h2 id="jobTitle">尚未開始製作</h2>
-          <p id="jobModel" class="job-model">回到步驟 01 匯入音檔或貼上網址即可開始</p>
+          <h2 id="jobTitle" data-i18n="s3_ready_title">尚未開始製作</h2>
+          <p id="jobModel" class="job-model" data-i18n="s3_ready_sub">回到步驟 01 匯入音檔或貼上網址即可開始</p>
 
           <div class="progress-track"><div id="progressBar"></div></div>
 
           <div class="steps" id="steps">
-            <span>01 匯入音訊</span>
-            <span>02 提取伴奏</span>
-            <span>03 保速轉調</span>
-            <span>04 匯出音訊</span>
+            <span data-i18n="pstep_1">01 匯入音訊</span>
+            <span data-i18n="pstep_2_acc">02 提取伴奏</span>
+            <span data-i18n="pstep_3_acc">03 保速轉調</span>
+            <span data-i18n="pstep_4">04 匯出音訊</span>
           </div>
 
           <div class="metrics">
-            <span id="jobStatus" role="status" aria-live="polite">等待任務中</span>
+            <span id="jobStatus" role="status" aria-live="polite" data-i18n="s3_wait">等待任務中</span>
             <span id="elapsed"></span>
           </div>
 
@@ -298,17 +342,17 @@
         </div>
 
         <div class="card-footer">
-          <button id="logBtn" class="btn-text" type="button" aria-expanded="false" aria-controls="logCollapse">查看工作記錄</button>
+          <button id="logBtn" class="btn-text" type="button" aria-expanded="false" aria-controls="logCollapse" data-i18n="btn_log_show">查看工作記錄</button>
           <div class="footer-right-btns">
-            <button class="btn-pill-light" id="cancelBtn" type="button" hidden>取消製作</button>
+            <button class="btn-pill-light" id="cancelBtn" type="button" hidden data-i18n="btn_cancel">取消製作</button>
             <button class="btn-pill" id="retryBtn" type="button" hidden>
-              <span>重新嘗試</span>
+              <span data-i18n="btn_retry">重新嘗試</span>
               <span class="arrow-badge" aria-hidden="true">
                 <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M13 8a5 5 0 1 1-1.5-3.6M13 3v3h-3"/></svg>
               </span>
             </button>
             <button class="btn-pill" id="toStep4Btn" type="button" hidden>
-              <span>前往試聽與匯出</span>
+              <span data-i18n="btn_to_s4">前往試聽與匯出</span>
               <span class="arrow-badge" aria-hidden="true">
                 <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h10M9 4l4 4-4 4"/></svg>
               </span>
@@ -322,16 +366,16 @@
         <div id="listenPanel">
           <div class="top-row">
             <div class="top-row-title">
-              <h2 id="listenHeading">試聽你的新版本</h2>
-              <p id="abHint" class="ab-hint" hidden>同一份原調伴奏 · 同一半音 · 共用峰值保護增益。切換 A / B 保留播放位置；B 的鼓保持原調。</p>
+              <h2 id="listenHeading" data-i18n="s4_heading">試聽你的新版本</h2>
+              <p id="abHint" class="ab-hint" hidden data-i18n="ab_default">同一份原調伴奏 · 同一半音 · 共用峰值保護增益。切換 A / B 保留播放位置；B 的鼓保持原調。</p>
             </div>
             <div class="tabs seg-group" id="trackTabs" aria-label="試聽音軌">
               <span class="seg-thumb" aria-hidden="true"></span>
-              <button type="button" data-track="original" disabled>原曲</button>
-              <button type="button" data-track="instrumental" disabled>原調伴奏</button>
-              <button type="button" data-track="preview" class="sel" disabled>轉調伴奏</button>
-              <button type="button" data-track="direct" hidden disabled>A · 整首</button>
-              <button type="button" data-track="remixed" hidden disabled>B · 相消保鼓</button>
+              <button type="button" data-track="original" disabled data-i18n="trk_original">原曲</button>
+              <button type="button" data-track="instrumental" disabled data-i18n="trk_instrumental">原調伴奏</button>
+              <button type="button" data-track="preview" class="sel" disabled data-i18n="trk_preview">轉調伴奏</button>
+              <button type="button" data-track="direct" hidden disabled data-i18n="trk_direct">A · 整首</button>
+              <button type="button" data-track="remixed" hidden disabled data-i18n="trk_remixed">B · 相消保鼓</button>
             </div>
           </div>
 
@@ -340,7 +384,7 @@
             <label for="seek" class="sr-only">播放位置</label>
             <input type="range" id="seek" class="wave-seek" min="0" max="100" value="0" step="0.1" disabled>
             <div id="waveEmpty">
-              <span>完成分離或原曲下載後，即可在此試聽與匯出</span>
+              <span data-i18n="wave_empty">完成分離或原曲下載後，即可在此試聽與匯出</span>
             </div>
           </div>
 
@@ -348,8 +392,8 @@
             <div class="play-grp">
               <button id="playBtn" class="play-button" type="button" disabled aria-label="播放">▶</button>
               <div class="track-info">
-                <strong id="trackTitle">尚未載入音訊</strong>
-                <span id="trackMeta">等待你的第一首歌</span>
+                <strong id="trackTitle" data-i18n="track_empty">尚未載入音訊</strong>
+                <span id="trackMeta" data-i18n="track_empty_meta">等待你的第一首歌</span>
               </div>
             </div>
             <div class="dock-right">
@@ -358,11 +402,11 @@
                 <span class="time-sep">/</span>
                 <span id="duration">0:00</span>
               </div>
-              <button id="folderBtn" class="folder-btn" type="button" disabled title="開啟輸出資料夾" aria-label="開啟輸出資料夾">
+              <button id="folderBtn" class="folder-btn" type="button" disabled data-i18n-title="folder_open_aria" data-i18n-aria="folder_open_aria" title="開啟輸出資料夾" aria-label="開啟輸出資料夾">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>
               </button>
               <a id="downloadBtn" class="btn-pill disabled" aria-disabled="true">
-                <span id="downloadLabel">匯出伴奏</span>
+                <span id="downloadLabel" data-i18n="btn_export_acc">匯出伴奏</span>
                 <span class="arrow-badge" aria-hidden="true">
                   <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v9M4 9l4 4 4-4"/></svg>
                 </span>
@@ -372,9 +416,19 @@
           <audio id="audio" preload="metadata"></audio>
         </div>
 
+        <!-- Band 6-Stem Synced Rehearsal Mixer (shown only for action === 'band6') -->
+        <div id="bandMixerPanel" class="band-mixer" hidden aria-label="樂團 6 軌排練混音器">
+          <div class="band-mixer-head">
+            <span class="setting-caption" data-i18n="band_mix_title">6 軌同步排練混音（M 靜音練習 · S 獨奏扒譜）</span>
+            <button type="button" class="btn-text" id="bandResetMix" data-i18n="btn_reset_mix">全部還原</button>
+          </div>
+          <div id="bandMixerRows" class="band-mixer-rows"></div>
+          <p class="stems-foot" id="bandMixerFoot">BS-RoFormer-SW · 44.1 kHz · 共用峰值保護增益</p>
+        </div>
+
         <div class="card-footer">
-          <button type="button" class="btn-text" data-goto="2">← 返回調整調性</button>
-          <button type="button" class="btn-pill-light" id="newSongBtn">＋ 製作新歌曲</button>
+          <button type="button" class="btn-text" data-goto="2" data-i18n="btn_back_tune">← 返回調整調性</button>
+          <button type="button" class="btn-pill-light" id="newSongBtn" data-i18n="btn_new_song">＋ 製作新歌曲</button>
         </div>
       </section>
     </div>
@@ -384,9 +438,9 @@
       <div class="history-top">
         <div>
           <span class="section-eyebrow">HISTORY</span>
-          <h2>最近製作</h2>
+          <h2 data-i18n="hist_title">最近製作</h2>
         </div>
-        <button class="btn-text" id="closeHistory" type="button">← 返回工作室</button>
+        <button class="btn-text" id="closeHistory" type="button" data-i18n="hist_back">← 返回工作室</button>
       </div>
       <div id="historyList" class="history-list"></div>
     </section>
@@ -397,57 +451,57 @@
   <!-- Settings Modal (Categorized BBF Tabs) -->
   <dialog id="settings">
     <div class="dialog-top">
-      <h2>引擎與偏好設定</h2>
+      <h2 data-i18n="set_title">引擎與偏好設定</h2>
       <button class="circ close-circ" id="closeSettings" type="button" aria-label="關閉設定">×</button>
     </div>
-    <p class="dialog-lead">所有分離與轉調運算皆於本機完成，絕不上傳音訊檔案。</p>
+    <p class="dialog-lead" data-i18n="set_lead">所有分離與轉調運算皆於本機完成，絕不上傳音訊檔案。</p>
     <div class="tabs seg-group settings-tabs" id="settingsTabs" role="tablist" aria-label="設定分類">
       <span class="seg-thumb" aria-hidden="true"></span>
-      <button type="button" class="sel" role="tab" aria-selected="true" data-stab="models">模型庫</button>
-      <button type="button" role="tab" aria-selected="false" data-stab="engine">引擎</button>
-      <button type="button" role="tab" aria-selected="false" data-stab="general">一般</button>
+      <button type="button" class="sel" role="tab" aria-selected="true" data-stab="models" data-i18n="set_tab_models">模型庫</button>
+      <button type="button" role="tab" aria-selected="false" data-stab="engine" data-i18n="set_tab_engine">引擎</button>
+      <button type="button" role="tab" aria-selected="false" data-stab="general" data-i18n="set_tab_general">一般</button>
     </div>
 
     <div class="settings-pane active" data-spane="models" role="tabpanel">
       <div class="hub-head">
-        <span class="setting-caption">推薦模型庫 · HF / GitHub 直連下載</span>
-        <button type="button" class="btn-text hub-open-btn" id="openModelsDir">開啟 models/ 資料夾 ↗</button>
+        <span class="setting-caption" data-i18n="hub_head">推薦模型庫 · HF / GitHub 直連下載</span>
+        <button type="button" class="btn-text hub-open-btn" id="openModelsDir" data-i18n="hub_open_dir">開啟 models/ 資料夾 ↗</button>
       </div>
       <div id="recommendedModels" class="hub-list"></div>
       <div class="hub-custom">
-        <span class="setting-caption">自訂模型資料夾（支援 .onnx / .ckpt＋.yaml / .pth，可直接指向 UVR models）</span>
+        <span class="setting-caption" data-i18n="hub_custom_lbl">自訂模型資料夾（支援 .onnx / .ckpt＋.yaml / .pth，可直接指向 UVR models）</span>
         <div class="custom-dir-row">
-          <input type="text" id="customModelsInput" placeholder="例如 D:\Ultimate Vocal Remover\models" autocomplete="off">
-          <button type="button" class="btn-pill-light hub-sm-btn" id="applyCustomDir">套用</button>
-          <button type="button" class="btn-text" id="clearCustomDir">清除</button>
+          <input type="text" id="customModelsInput" data-i18n-ph="hub_custom_ph" placeholder="例如 D:\Ultimate Vocal Remover\models" autocomplete="off">
+          <button type="button" class="btn-pill-light hub-sm-btn" id="applyCustomDir" data-i18n="hub_apply">套用</button>
+          <button type="button" class="btn-text" id="clearCustomDir" data-i18n="hub_clear">清除</button>
         </div>
         <p id="customDirMsg" class="hub-msg" hidden></p>
       </div>
-      <p class="hub-note">權重不隨程式內建打包，由本機直接向公開來源下載，授權以原作者頁面為準。顯卡 &lt; 6 GB 或 CPU 環境建議改用輕量 <code>Inst HQ 3</code> / <code>KARA 2</code>（.onnx）。</p>
+      <p class="hub-note" data-i18n="hub_note">權重不隨程式內建打包，由本機直接向公開來源下載，授權以原作者頁面為準。顯卡 &lt; 6 GB 或 CPU 環境建議改用輕量 Inst HQ 3 / KARA 2（.onnx）。</p>
     </div>
 
     <div class="settings-pane" data-spane="engine" role="tabpanel" hidden>
-      <div class="setting-line"><span>第一階段模型</span><strong>Inst HQ 3 / KARA 2 / RoFormer</strong></div>
-      <div class="setting-line"><span>保鼓轉調引擎</span><strong>SCNet XL IHF（反向相消法）</strong></div>
-      <div class="setting-line"><span>轉調引擎</span><strong>Rubber Band 4.0 · R3</strong></div>
-      <div class="setting-line"><span>GPU 支援範圍</span><strong>NVIDIA GTX 16 / RTX 20 系以上</strong></div>
-      <div class="setting-line"><span>磁碟剩餘空間</span><strong id="diskFreeInfo">讀取中…</strong></div>
+      <div class="setting-line"><span data-i18n="eng_stage1">第一階段模型</span><strong>Inst HQ 3 / KARA 2 / RoFormer</strong></div>
+      <div class="setting-line"><span data-i18n="eng_drums">保鼓轉調引擎</span><strong data-i18n="eng_drums_val">SCNet XL IHF（反向相消法）</strong></div>
+      <div class="setting-line"><span data-i18n="eng_pitch">轉調引擎</span><strong>Rubber Band 4.0 · R3</strong></div>
+      <div class="setting-line"><span data-i18n="eng_gpu">GPU 支援範圍</span><strong>NVIDIA GTX 16 / RTX 20 系以上</strong></div>
+      <div class="setting-line"><span data-i18n="eng_disk">磁碟剩餘空間</span><strong id="diskFreeInfo" data-i18n="eng_disk_loading">讀取中…</strong></div>
     </div>
 
     <div class="settings-pane" data-spane="general" role="tabpanel" hidden>
       <div class="setting-line">
-        <label for="reduceMotion">減少動態效果</label>
+        <label for="reduceMotion" data-i18n="set_reduce_motion">減少動態效果</label>
         <input type="checkbox" id="reduceMotion">
       </div>
       <div class="setting-block">
-        <span class="setting-caption">檔案保存位置</span>
+        <span class="setting-caption" data-i18n="set_output_path">檔案保存位置</span>
         <code id="outputPath"></code>
-        <p class="source-note">每次製作皆獨立保存原曲、伴奏與匯出檔，可點擊播放器旁的資料夾圖示開啟。</p>
+        <p class="source-note" data-i18n="set_output_note">每次製作皆獨立保存原曲、伴奏與匯出檔，可點擊播放器旁的資料夾圖示開啟。</p>
       </div>
       <div class="setting-links">
         <a href="https://github.com/gaspardjuan2015-debug/aria-music-studio" target="_blank" rel="noopener noreferrer">GitHub</a>
-        <a href="https://github.com/gaspardjuan2015-debug/aria-music-studio/blob/main/docs/PRD.md" target="_blank" rel="noopener noreferrer">PRD 規格書</a>
-        <a href="https://github.com/gaspardjuan2015-debug/aria-music-studio/blob/main/THIRD-PARTY-NOTICES.md" target="_blank" rel="noopener noreferrer">授權聲明</a>
+        <a href="https://github.com/gaspardjuan2015-debug/aria-music-studio/blob/main/docs/PRD.md" target="_blank" rel="noopener noreferrer" data-i18n="link_prd">PRD 規格書</a>
+        <a href="https://github.com/gaspardjuan2015-debug/aria-music-studio/blob/main/THIRD-PARTY-NOTICES.md" target="_blank" rel="noopener noreferrer" data-i18n="link_licenses">授權聲明</a>
       </div>
     </div>
   </dialog>

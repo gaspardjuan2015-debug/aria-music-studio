@@ -134,10 +134,11 @@ class Job(BaseModel):
     url: str = ''
     semitones: int = Field(default=0, ge=-12, le=12)
     format: str = 'wav'
-    model: str = MODEL
+    model: str | None = MODEL
     action: str = 'accompaniment'
     compute: str = 'auto'
     pitch_mode: str = 'direct'
+    keep_drums_pitch: bool = True
 
 def disk_free_mb(path=DATA):
     return shutil.disk_usage(path).free / (1024 * 1024)
@@ -145,6 +146,8 @@ def disk_free_mb(path=DATA):
 def required_disk_mb(action, pitch_mode):
     if action == 'original':
         return MIN_DISK_ORIGINAL_MB
+    if action == 'band6':
+        return MIN_DISK_STEMS_MB
     return MIN_DISK_STEMS_MB if pitch_mode == 'stems' else MIN_DISK_DIRECT_MB
 
 def ensure_disk_space(min_mb, task_label):
@@ -178,6 +181,7 @@ def config():
     return {'name':'Aria Studio','version':'1.3.2','repo_url':REPO_URL,'token':TOKEN,'pid':os.getpid(),'root':str(ROOT),'python':sys.executable,'engine':'UVR MDX-Net · '+HARDWARE['label'],'hardware':HARDWARE,
         'mdx_settings':{'segment_size':512,'overlap':'UVR Default'},
         'instrument_model':{'id':MODEL_ID,'label':MODEL_LABEL,'ready':instruments_ready(ROOT)},
+        'band_model':{k:v for k,v in model_hub.band_6stem_status(ROOT,DATA).items() if k!='model_dir'},
         'model':MODEL,'model_ready':bool(default_entry and default_entry['ready']),
         'models':models,
         'recommended_models':model_hub.recommended_status(ROOT, DATA),
@@ -196,6 +200,7 @@ def list_models():
         'recommended': model_hub.recommended_status(ROOT, DATA),
         'custom_models_dir': settings.get('custom_models_dir', ''),
         'instrument_model': {'id': MODEL_ID, 'label': MODEL_LABEL, 'ready': instruments_ready(ROOT)},
+        'band_model': {k: v for k, v in model_hub.band_6stem_status(ROOT, DATA).items() if k != 'model_dir'},
         'download': model_hub.DOWNLOADER.status(),
         'disk_free_mb': int(disk_free_mb(DATA)),
     }
@@ -270,10 +275,11 @@ async def upload(file: UploadFile = File(...)):
 def create_job(job: Job):
     if job.pitch_mode not in ('direct','stems'): raise HTTPException(400,'未知轉調模式')
     if job.compute not in ('auto','cpu'): raise HTTPException(400,'未知運算模式')
-    if job.action not in ('accompaniment','original'): raise HTTPException(400,'未知工作類型')
+    if job.action not in ('accompaniment','original','band6'): raise HTTPException(400,'未知工作類型')
     if job.action=='accompaniment':
         if job.pitch_mode=='stems' and not instruments_ready(ROOT): raise HTTPException(400,f'找不到樂器分軌模型（SCNet XL IHF），請先至 GitHub（{REPO_URL}）下載對應模型並放入 models/scnet_xl_ihf/，或關閉實驗開關')
         if job.format not in ('wav','flac','mp3'): raise HTTPException(400,'匯出格式不支援')
+        if not job.model: raise HTTPException(400,'請選擇分離模型')
         if job.model not in MODELS:
             entry = model_hub.resolve_model_entry(ROOT, DATA, job.model)
             if not entry:
@@ -282,7 +288,12 @@ def create_job(job: Job):
             entry = model_hub.resolve_model_entry(ROOT, DATA, job.model)
         if not entry or not entry.get('ready'):
             raise HTTPException(400,f'找不到模型檔案（{job.model}），請先至 GitHub（{REPO_URL}）依 README 說明下載對應模型並放入 models/ 資料夾')
-    ensure_disk_space(required_disk_mb(job.action, job.pitch_mode), '下載原曲' if job.action=='original' else ('樂器分軌伴奏製作' if job.pitch_mode=='stems' else '製作伴奏'))
+    elif job.action=='band6':
+        if job.format not in ('wav','flac','mp3'): raise HTTPException(400,'匯出格式不支援')
+        band_info = model_hub.band_6stem_status(ROOT, DATA)
+        if not band_info.get('ready'):
+            raise HTTPException(400,'找不到樂團 6 軌模型（BS-RoFormer-SW），請先至「引擎設定 → 模型庫」下載。')
+    ensure_disk_space(required_disk_mb(job.action, job.pitch_mode), '下載原曲' if job.action=='original' else ('樂團 6 軌分離' if job.action=='band6' else ('樂器分軌伴奏製作' if job.pitch_mode=='stems' else '製作伴奏')))
     with lock:
         if has_active_job(): raise HTTPException(409,'已有工作正在處理')
         if job.source_id:
@@ -297,6 +308,7 @@ def create_job(job: Job):
         path.mkdir()
         spec = job.model_dump()
         if job.action=='original': spec.update(semitones=0,model=None,format='source',pitch_mode='direct')
+        elif job.action=='band6': spec.update(model='BS-Roformer-SW.ckpt',pitch_mode='direct')
         spec['created'] = time.time()
         if job.source_id:
             meta = json.loads((source/'source.json').read_text('utf-8'))
@@ -323,7 +335,8 @@ def jobs():
             result.append({'id':p.name,'title':state.get('title',spec.get('title','未命名工作')),'created':spec.get('created',0),
                 'semitones':spec.get('semitones',0),'format':spec.get('format','wav'),'model':spec.get('model'),
                 'pitch_mode':spec.get('pitch_mode','direct'),'action':spec.get('action','accompaniment'),
-                **state,**stem_availability(p,spec,state)})
+                'keep_drums_pitch':spec.get('keep_drums_pitch',True),
+                **state,**stem_availability(p,spec,state),**band_availability(p,spec,state)})
         except (OSError, ValueError, KeyError, TypeError):
             continue
     return sorted(result,key=lambda x:x['created'],reverse=True)[:30]
@@ -337,7 +350,46 @@ def status(jid: str):
         state.update(state='failed',stage='先前工作已中斷',error='服務曾重新啟動，請重試。')
     return {'id':jid,'title':spec.get('title','未命名工作'),'model':spec.get('model'),'semitones':spec.get('semitones',0),
         'format':spec.get('format','wav'),'pitch_mode':spec.get('pitch_mode','direct'),'url':spec.get('url',''),
-        'source_id':spec.get('source_id'),'action':spec.get('action','accompaniment'),**state,**stem_availability(path,spec,state)}
+        'source_id':spec.get('source_id'),'action':spec.get('action','accompaniment'),
+        'keep_drums_pitch':spec.get('keep_drums_pitch',True),**state,**stem_availability(path,spec,state),**band_availability(path,spec,state)}
+
+def band_file(path, filename):
+    if not filename or '/' in filename or '\\' in filename or '..' in filename:
+        return None
+    candidate = path / 'band_exports' / filename
+    if candidate.resolve().parent != (path.resolve() / 'band_exports') or not candidate.is_file():
+        return None
+    return candidate
+
+def band_availability(path, spec, state):
+    result = {'band_tracks': [], 'band_zip_available': False}
+    if state.get('state') != 'complete' or spec.get('action') != 'band6' or state.get('band_exports_version') != 1:
+        return result
+    valid = []
+    for item in (state.get('band_tracks') or []):
+        f = band_file(path, item.get('filename', ''))
+        if f:
+            valid.append({**item, 'bytes': f.stat().st_size})
+    result['band_tracks'] = valid
+    result['band_zip_available'] = len(valid) == 6 and band_file(path, '樂團6軌.zip') is not None
+    return result
+
+@app.get('/api/jobs/{jid}/band/{kind}')
+def band_audio(jid: str, kind: str, download: bool = False):
+    path = folder(jid)
+    spec = read_job_spec(path)
+    available = band_availability(path, spec, read_status(path))
+    if kind == 'all':
+        if not available['band_zip_available']:
+            raise HTTPException(404, '樂團 6 軌壓縮檔尚未就緒或音軌已移除')
+        return FileResponse(band_file(path, '樂團6軌.zip'), media_type='application/zip', filename='樂團6軌.zip')
+    item = next((x for x in available['band_tracks'] if x['id'] == kind), None)
+    if item is None:
+        raise HTTPException(404, '找不到此樂團音軌')
+    f = band_file(path, item['filename'])
+    ext = f.suffix.lower()
+    media = {'.wav': 'audio/wav', '.flac': 'audio/flac', '.mp3': 'audio/mpeg'}.get(ext, 'application/octet-stream')
+    return FileResponse(f, media_type=media, filename=item['filename'] if download else None)
 
 def stem_file(path, filename):
     candidate=path/'stem_exports'/filename
@@ -395,11 +447,14 @@ def retry(jid: str):
             entry = model_hub.resolve_model_entry(ROOT, DATA, spec['model'])
             if not entry or not entry.get('ready'):
                 raise HTTPException(400,f'找不到模型檔案（{spec["model"]}），請先至 GitHub（{REPO_URL}）依 README 說明下載對應模型並放入 models/ 資料夾')
-    ensure_disk_space(required_disk_mb(action, pitch_mode), '下載原曲' if action=='original' else ('樂器分軌伴奏製作' if pitch_mode=='stems' else '製作伴奏'))
+    elif action=='band6':
+        if not model_hub.band_6stem_status(ROOT, DATA).get('ready'):
+            raise HTTPException(400,'找不到樂團 6 軌模型（BS-RoFormer-SW），請先至「引擎設定 → 模型庫」下載。')
+    ensure_disk_space(required_disk_mb(action, pitch_mode), '下載原曲' if action=='original' else ('樂團 6 軌分離' if action=='band6' else ('樂器分軌伴奏製作' if pitch_mode=='stems' else '製作伴奏')))
     with lock:
         if read_status(path)['state']=='complete': raise HTTPException(400,'已完成，請建立新的製作版本')
         if has_active_job(): raise HTTPException(409,'另一首歌曲正在處理，請先完成或取消')
-        for temp_dir in ('stems', 'instruments', 'stem_exports'):
+        for temp_dir in ('stems', 'instruments', 'stem_exports', 'band_raw', 'band_work', 'band_exports'):
             target_dir = path / temp_dir
             if target_dir.exists():
                 shutil.rmtree(target_dir, ignore_errors=True)

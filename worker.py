@@ -129,26 +129,46 @@ def main(path):
             (path/'source-cache.json').write_text(json.dumps({'path':str(Path(source).resolve()),'url':spec['url']},ensure_ascii=False),'utf-8')
         if spec.get('action')=='original':
             update(stage='保存原曲音訊',duration=meta.duration,progress=None)
-            # Inspect whether the downloaded container includes video. Preserve audio bits;
-            # remux only when necessary to remove video. The WAV is a playback derivative.
+            # Output universal M4A: keep/remux AAC/ALAC losslessly without re-encoding;
+            # transcode other codecs (e.g. YouTube Opus/WebM) to AAC 256 kbps M4A.
+            # source-cache.json still points to the raw download so future separation uses original bits.
             probe=subprocess.run([str(BIN/'ffmpeg.exe'),'-hide_banner','-i',str(source)],capture_output=True,creationflags=subprocess.CREATE_NO_WINDOW)
             description=probe.stderr.decode('utf-8',errors='replace')
             has_video=bool(re.search(r'Stream #.*Video:',description))
             codec_match=re.search(r'Audio: ([a-zA-Z0-9_]+)',description)
-            codec=codec_match.group(1) if codec_match else 'unknown'
-            ext=Path(source).suffix.lower()
-            if has_video: ext={'aac':'.m4a','alac':'.m4a','opus':'.webm','vorbis':'.ogg','mp3':'.mp3','flac':'.flac'}.get(codec,'.mka')
-            name=clean_title(state['title'])+'_原曲'+ext
-            if has_video:
-                command([BIN/'ffmpeg.exe','-hide_banner','-loglevel','error','-y','-i',source,'-vn','-map','0:a:0','-c:a','copy',path/name])
-            else: shutil.copy2(source,path/name)
+            codec=codec_match.group(1).lower() if codec_match else 'unknown'
+            name=clean_title(state['title'])+'_原曲.m4a'
+            dest=path/name
+            if codec in ('aac','alac'):
+                if Path(source).suffix.lower()=='.m4a' and not has_video:
+                    shutil.copy2(source,dest)
+                    preservation='保留來源 M4A 音訊，未重編碼'
+                else:
+                    command([BIN/'ffmpeg.exe','-hide_banner','-loglevel','error','-y','-i',source,'-vn','-map','0:a:0','-c:a','copy','-movflags','+faststart',dest])
+                    preservation='音訊未重編碼，已封裝為 M4A'+('（並移除影片畫面）' if has_video else '')
+                transcoded=False
+            else:
+                update(stage='轉檔為 M4A（AAC 256 kbps）',duration=meta.duration,progress=None)
+                command([BIN/'ffmpeg.exe','-hide_banner','-loglevel','error','-y','-i',source,'-vn','-map','0:a:0','-c:a','aac','-b:a','256k','-movflags','+faststart',dest])
+                preservation=f'已從 {codec.upper()} 轉為 M4A（AAC 256 kbps）'
+                transcoded=True
             samples,rate=sf.read(original,always_2d=True)
             mono=np.max(np.abs(samples),axis=1)
             peaks=[float(np.max(x)) if len(x) else 0 for x in np.array_split(mono,180)]
-            update(state='complete',stage='原曲音訊已下載',progress=100,step=4,export=name,peaks=peaks,
+            update(state='complete',stage='原曲音訊已下載（M4A）',progress=100,step=4,export=name,peaks=peaks,
                 waveforms={'original':peaks},duration=meta.duration,elapsed=round(time.time()-state['started'],1),
-                separation_applied=False,pitch_applied=False,original_format=ext[1:].upper(),original_codec=codec,
-                remuxed=has_video,source_cached=bool(cache),preservation='音訊未重編碼；已移除影片畫面' if has_video else '保留來源音訊檔案，未重編碼')
+                separation_applied=False,pitch_applied=False,original_format='M4A',
+                original_codec='aac' if transcoded else codec,remuxed=has_video,transcoded=transcoded,
+                source_cached=bool(cache),preservation=preservation)
+            return
+        if spec.get('action')=='band6':
+            from model_hub import band_6stem_status
+            from band_engine import run_band6_pipeline
+            band_info=band_6stem_status(ROOT,ROOT/'data')
+            if not band_info.get('ready'):
+                raise RuntimeError('找不到樂團 6 軌模型（BS-RoFormer-SW），請先至「引擎設定 → 模型庫」下載。')
+            update(duration=meta.duration,prep_seconds=round(time.time()-state['started'],3),stage='載入 BS-RoFormer-SW 六軌模型',step=1)
+            run_band6_pipeline(ROOT,path,{**spec,'_started':state['started']},band_info,update,command)
             return
         update(duration=meta.duration,prep_seconds=round(time.time()-state['started'],3),stage='載入 UVR 伴奏模型',step=1)
         from audio_separator.separator import Separator

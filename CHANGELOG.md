@@ -1,6 +1,54 @@
 # Changelog
 
-本文件記錄 **Aria Studio** 自 v1.0.0 至 v1.3.2 的功能演進、工程架構調整與問題修復。詳細自動化與實機驗證紀錄請見 [`docs/VERIFICATION.md`](docs/VERIFICATION.md)。
+本文件記錄 **Aria Studio** 自 v1.0.0 至 v1.4.0 的功能演進、工程架構調整與問題修復。詳細自動化與實機驗證紀錄請見 [`docs/VERIFICATION.md`](docs/VERIFICATION.md)。
+
+---
+
+## [1.4.0] — 2026-12-21（樂團 6 軌排練、$0 雲端版、M4A 原曲與 7 國語言）
+
+### Added
+- **桌面版「樂團 6 軌」排練模式（`band_engine.py`、`model_hub.py`、`app.py`、`worker.py`）**：
+  - 支援 **BS-RoFormer-SW**（`667 MB`，Hugging Face 雙鏡像 8 執行緒並行下載，與第一階段伴奏模型清單隔離）。
+  - 一次拆分 6 軌（人聲／鼓組／貝斯／吉他／鋼琴鍵盤／其他），可選「轉調時保持鼓組原調」，其餘軌道並行 Rubber Band R3 轉調並共用峰值保護增益。
+  - 新增瀏覽器內建 **6 軌同步排練混音器**（`M` 靜音 / `S` 獨奏 / 獨立音量滑桿 / 單軌與整包 `樂團6軌.zip` 下載），與主播放器互斥播放，並補強 `/api/jobs/{jid}/band/{kind}` 路徑遍歷防護。
+- **雲端網頁版（`cloud/`：Cloudflare Workers 靜態前端 + Modal Serverless GPU）**：
+  - 免獨顯、純上傳、零留存（加密臨時容器運算完立即刪除）、25 MB / 6 分鐘 / 每日 5 首防護。
+  - 支援 `HTDemucs_6s`（MIT，預快取）與 `BS-RoFormer-1297`、`Mel-Band RoFormer Karaoke`、`BS-RoFormer-SW`（首次使用自動快取於 Modal Volume）。
+  - 雲端前端 `cloud/web/` 完整同步桌面版 BBF 四步驟極簡介面，並內建純 JS **`ZIP_STORED` 解包器**直接在瀏覽器展開 6 軌同步混音器（零外部依賴）。
+  - 採用 **非同步 `.spawn()` + 輪詢架構**（`POST /api/jobs`、`GET /api/jobs/{id}`、`DELETE /api/jobs/{id}`），徹底避開 Modal 150 秒 HTTP 強制超時與 CORS `303` 斷線，取消等待亦會同步中止雲端 GPU 任務；`web_api` 記憶體升級為 `2048 MB`。
+  - 雲端後端 GPU 搶卡池 `gpu=["L4", "A10G", "T4"]` 並升級 `cpu=8`，**5～6 軌 Rubber Band R3 轉調與 6 軌 MP3 壓縮改單批並行**，大幅減少 GPU 空轉等待與計費。
+- **雙版本 7 國語言 i18n 與小地球語言切換器（`web/i18n.js`、`cloud/web/i18n.js`）**：
+  - 完整支援 **繁體中文 / English / Français / Español / Português / 日本語 / 한국어**（桌面版 198 鍵、雲端版 128 鍵全齊，零外部套件）。
+  - 右上角設定旁新增極簡圓形小地球按鈕與浮動滑落語言選單，首次開啟自動偵測瀏覽器語系、切換即時更新並記憶於 `localStorage`。
+  - 雲端版切至日／韓文時動態載入 `Noto Sans JP` / `Noto Sans KR`；桌面版離線自動 fallback 至 Windows 內建 `Yu Gothic UI` / `Malgun Gothic`。
+
+### Changed
+- **桌面版「下載原曲」統一輸出 `.m4a`（`worker.py`）**：
+  - 來源為 AAC / ALAC 時無損直拷或重新封裝（`-c:a copy -movflags +faststart`）；來源為 Opus/WebM 等非 AAC 格式時自動轉為 **AAC 256 kbps `.m4a`**（提升 Apple／剪輯軟體／車機相容性）。`source-cache.json` 仍保留最高音質原始下載檔供後續分離複用。
+- **修正雲端版 `cloud/web/style.css` 字體路徑**（`/static/fonts/...` → `./fonts/PlusJakartaSans-Variable.woff2`），並收緊 6 軌混音列與波形高度，確保 `1280×860` 可一屏完整顯示 6 軌。
+
+### Verified
+- `py_compile`（5 檔）、`node --check`（6 檔）、`tests/verify_playback_race.cjs`、`tests/verify_v132_specs.py`（7/7 OK）全數通過。
+- 桌面與雲端 DOM ID（125 / 90 ID）及 7 語系鍵值（198 / 128 鍵）零缺漏。
+- 實機通過 Opus→M4A 與 AAC→M4A 無損直拷驗證、Python `ZIP_STORED` 中文檔名瀏覽器解包驗證、Modal 正式環境非同步輪詢與並行 `band6` 驗證，以及無頭 Edge 多語系截圖檢查。
+
+---
+
+## [1.3.4] — 2026-12-19（反向相消保鼓、模型庫直連下載與分類設定）
+
+### Added & Changed
+- **反向相消保鼓轉調（`0c96cb0`）**：B 版改以「原伴奏 − 鼓」無損反向相消取得無鼓伴奏後一次 R3 轉調，再混回原調鼓組，減少四軌各自變調疊加的失真與運算時間。
+- **模型庫與多執行緒下載器（`model_hub.py`）**：支援推薦模型（HF 優先、GitHub 備援）8 執行緒並行 `Range` 下載、主機白名單防護，以及自訂模型資料夾掃描（`.onnx` / `.ckpt+.yaml` / `.pth`，相容 UVR `models/`）。
+- **分類式設定視窗與介面精簡**：設定視窗分頁為 **模型庫 / 引擎 / 一般**；步驟 04 移除舊版四軌抽屜，保留簡潔的 A/B 切換試聽與匯出。
+
+---
+
+## [1.3.3] — 2026-12-19（BBF 極簡四步驟介面、離線字體與 GPU 並行加速）
+
+### Added & Changed
+- **BBF 畫廊感四步驟精靈介面（`043d34e`）**：導入 `(01) — (02) — (03) — (04)` 水平流程軸、雙層極光球、阻尼滑塊膠囊、左右滑動轉場與浮動動畫下拉選單；內建離線自託管字體 `Plus Jakarta Sans (ss03)` + 子集化 `IBM Plex Sans TC`。
+- **管線並行加速**：Rubber Band R3 與 `direct.wav` 並行並與 `SCNet` 重疊執行，`yt-dlp` 改單次 `process_ie_result` 抓取。
+- **SCNet 顯存自適應 FP16 AMP**：依可用 VRAM 自動切換 `bs=4/2/1`（STFT/iSTFT 維持 FP32），含 OOM 與 non-finite 安全退回。
 
 ---
 

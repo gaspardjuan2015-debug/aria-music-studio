@@ -1,0 +1,55 @@
+/* Tiny cloud-only overrides on top of the exact desktop BBF style.css */
+[hidden] { display: none !important; }
+body {
+  font-family: 'Plus Jakarta Sans', 'Noto Sans TC', system-ui, sans-serif;
+}
+body[data-lang="ja"] {
+  font-family: 'Plus Jakarta Sans', 'Noto Sans JP', 'Yu Gothic UI', 'Meiryo', system-ui, sans-serif;
+}
+body[data-lang="ko"] {
+  font-family: 'Plus Jakarta Sans', 'Noto Sans KR', 'Malgun Gothic', system-ui, sans-serif;
+}
+body[data-lang="en"], body[data-lang="fr"], body[data-lang="es"], body[data-lang="pt"] {
+  font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+}
+.lang-wrap { position: relative; display: inline-flex; align-items: center; }
+.lang-btn {
+  width: 34px; height: 34px; padding: 0; border-radius: 999px;
+  border: 1px solid var(--line-strong); background: var(--bg); color: var(--ink);
+  display: inline-flex; align-items: center; justify-content: center;
+  cursor: pointer; transition: background .2s var(--ease), border-color .2s var(--ease), transform .16s var(--ease);
+}
+.lang-btn:hover { background: var(--surface); border-color: var(--ink); }
+.lang-btn:active { transform: scale(0.95); }
+.lang-btn svg { width: 15px; height: 15px; }
+.lang-menu {
+  position: absolute; top: calc(100% + 8px); right: 0; z-index: 60;
+  min-width: 148px; margin: 0; padding: 6px; list-style: none;
+  background: var(--bg); border: 1px solid var(--line-strong); border-radius: 14px;
+  box-shadow: 0 12px 32px rgba(10, 10, 10, 0.08), 0 2px 6px rgba(10, 10, 10, 0.04);
+  opacity: 0; transform: translateY(-6px) scale(0.98); pointer-events: none;
+  transition: opacity .2s var(--ease), transform .24s var(--ease);
+}
+.lang-wrap.open .lang-menu { opacity: 1; transform: translateY(0) scale(1); pointer-events: auto; }
+.lang-menu .cselect-opt {
+  width: 100%; padding: 8px 10px; border-radius: 9px; font-size: 13px;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  white-space: nowrap;
+}
+.tabs button { white-space: nowrap; }
+.presets button { white-space: nowrap; }
+.btn-pill { white-space: nowrap; }
+.btn-pill-light { white-space: nowrap; }
+.nav-link { white-space: nowrap; }
+.step-label { white-space: nowrap; }
+.cloud-pass-input {
+  width: 100%; padding: 8px 0; border: 0; border-bottom: 1px solid var(--line-strong);
+  border-radius: 0; background: transparent; font-size: 13px; color: var(--ink);
+  transition: border-color .22s var(--ease);
+}
+.cloud-pass-input:focus { outline: none; border-bottom-color: var(--ink); }
+.dropzone.loaded .disc-plus { background: var(--ok); border-color: var(--ok); color: #fff; }
+.dropzone.loaded { border-color: var(--ink); }
+.band-row { padding: 6px 10px; }
+.band-mixer { margin-top: 14px; padding-top: 14px; }
+.wave-stage { height: 108px; }

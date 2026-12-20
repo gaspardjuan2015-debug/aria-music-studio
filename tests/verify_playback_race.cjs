@@ -9,7 +9,7 @@ const main={tagName:'AUDIO',paused:false,currentTime:2,duration:8,pause(){this.p
 const stem={tagName:'AUDIO',pause(){}};
 const context={audio:main,currentJob:{ab_available:true,semitones:2},jobId:'test',peaks:[],track:'',
   document:{addEventListener(_,fn){listener=fn},querySelectorAll(sel){return sel==='audio'?[main,stem]:[]}},
-  $:()=>ui,drawWave(){},updateDownloadButton(){},fmt:String,signed:String,labels:{direct:'A',remixed:'B'},toast(){}};
+  $:()=>ui,drawWave(){},updateDownloadButton(){},fmt:String,signed:String,labels:{direct:'A',remixed:'B'},getLabels:()=>({direct:'A',remixed:'B'}),t:k=>k,toast(){}};
 vm.createContext(context);vm.runInContext('let playbackChoice=0;'+switchFunction+'\n'+exclusiveHandler,context);
 vm.runInContext("switchTrack('direct')",context);
 listener({target:stem});main.onloadedmetadata();assert.equal(plays,0);assert.equal(main.paused,true);

@@ -1,11 +1,17 @@
 const $=id=>document.getElementById(id);
+const t=(k,v)=>(window.ARIA_I18N?window.ARIA_I18N.t(k,v):k);
+const getBandLabel=(id,fb)=>({vocals:t('stem_vocals'),drums:t('stem_drums'),bass:t('stem_bass'),guitar:t('stem_guitar'),piano:t('stem_piano'),other:t('stem_other')}[id]||fb);
 let token='',repoUrl='https://github.com/gaspardjuan2015-debug/aria-music-studio',source=null,mode='file',jobId=null,currentJob=null,busy=false,uploading=false,pitch=0,track='preview',pollTimer=null,peaks=[];
 let step=1,stepTimers=[],viewExitTimer=null,autoAdvancing=false,wasRunningJob=false;
+let lastBootConfig=null,lastModelsData=null,lastHistoryRows=null,lastEngineArgs=null;
 const audio=$('audio');
 let playbackChoice=0;
 let modelCatalog=[];
 let instrumentReady=false;
-const labels={original:'原曲',instrumental:'原調伴奏',preview:'轉調伴奏',direct:'A · 整首轉調',remixed:'B · 相消保鼓'};
+let jobMode='accompaniment';
+let bandModelReady=false;
+let bandMixer=null;
+const getLabels=()=>({original:t('trk_original'),instrumental:t('trk_instrumental'),preview:t('trk_preview'),direct:t('trk_direct'),remixed:t('trk_remixed')});
 
 /* ---------- Toast / API / Format Helpers ---------- */
 function toast(message){$('toast').textContent=message;$('toast').hidden=false;clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('toast').hidden=true,6000)}
@@ -73,7 +79,7 @@ function setStep(next,{force=false,instant=false}={}){
       }
     }
     if(step===1)moveThumb($('srcTabs'),{instant:true});
-    if(step===2){updateChosenSong();moveThumb($('presetTabs'),{instant:true})}
+    if(step===2){updateChosenSong();moveThumb($('presetTabs'),{instant:true});moveThumb($('jobModeTabs'),{instant:true})}
     if(step===4){moveThumb($('trackTabs'),{instant:true});drawWave()}
   };
 
@@ -141,15 +147,15 @@ document.querySelectorAll('[data-goto]').forEach(el=>{
 
 function updateChosenSong(){
   if(mode==='file'&&source){
-    $('chosenSongName').textContent=source.title||$('fileTitle').textContent||'本機音檔';
-    $('chosenSongMeta').textContent=`· ${(source.bytes/1024/1024).toFixed(1)} MB · 本機音訊`;
+    $('chosenSongName').textContent=source.title||$('fileTitle').textContent||t('src_file');
+    $('chosenSongMeta').textContent=t('chosen_file_meta',{size:(source.bytes/1024/1024).toFixed(1)});
   }else if(mode==='url'&&$('urlInput').value.trim()){
     const u=$('urlInput').value.trim();
     $('chosenSongName').textContent=u.length>46?u.slice(0,46)+'…':u;
-    $('chosenSongMeta').textContent='· 公開網址音源';
+    $('chosenSongMeta').textContent=t('chosen_url_meta');
   }else{
-    $('chosenSongName').textContent='尚未選擇歌曲';
-    $('chosenSongMeta').textContent='· 請先於步驟 01 匯入音檔或貼上網址';
+    $('chosenSongName').textContent=t('chosen_none');
+    $('chosenSongMeta').textContent=t('chosen_none_meta');
   }
 }
 
@@ -225,14 +231,14 @@ function rebuildModelSelect(models,preferredId=''){
   sel.innerHTML='';
   if(!modelCatalog.length){
     const opt=document.createElement('option');
-    opt.value='';opt.textContent='尚未偵測到模型（請於引擎設定下載或指定資料夾）';
+    opt.value='';opt.textContent=t('model_none_opt');
     sel.appendChild(opt);
   }else{
     for(const m of modelCatalog){
       const opt=document.createElement('option');
       opt.value=m.id;
-      const badge=m.ready?'':'（未安裝）';
-      const srcTag=m.source==='custom'?' · 自訂':'';
+      const badge=m.ready?'':t('model_uninstalled_tag');
+      const srcTag=m.source==='custom'?t('model_custom_tag'):'';
       opt.textContent=`${m.label}${srcTag}${badge}`;
       sel.appendChild(opt);
     }
@@ -249,8 +255,8 @@ function rebuildModelSelect(models,preferredId=''){
 function modelInfo(){
   const m=modelCatalog.find(x=>x.id===$('model').value);
   $('modelDetail').textContent=$('model').value||'—';
-  $('modelDescription').textContent=m?.ready?(m?.description||''):`找不到此模型檔案，請於「引擎設定」直接下載推薦模型，或放入 models/ 資料夾。`;
-  $('modelReady').textContent=m?.ready?'● 已就緒':'⚠ 找不到模型';
+  $('modelDescription').textContent=m?.ready?(m?.description||''):t('model_missing_desc');
+  $('modelReady').textContent=m?.ready?t('badge_ready'):t('badge_missing_model');
   syncCSelect('model');
   if($('model').value)localStorage.setItem('aria-model',$('model').value);
 }
@@ -259,9 +265,33 @@ $('format').onchange=()=>syncCSelect('format');
 
 function stemInfo(){
   $('stemDetail').hidden=!$('stemMode').checked;
-  $('stemHint').textContent=$('stemMode').checked?'開啟：SCNet 抓鼓 → 原伴奏相消無鼓一次轉調 → 加回原調鼓':'關閉：整首 R3 高品質轉調';
+  $('stemHint').textContent=$('stemMode').checked?t('stem_hint_on'):t('stem_hint_off');
 }
 $('stemMode').onchange=stemInfo;stemInfo();
+
+function setJobMode(m,{animate=true}={}){
+  jobMode=m==='band6'?'band6':'accompaniment';
+  const isBand=jobMode==='band6';
+  $('jobModeAcc').classList.toggle('sel',!isBand);
+  $('jobModeAcc').setAttribute('aria-selected',String(!isBand));
+  $('jobModeBand').classList.toggle('sel',isBand);
+  $('jobModeBand').setAttribute('aria-selected',String(isBand));
+  $('accModelBox').hidden=isBand;
+  $('bandModelBox').hidden=!isBand;
+  $('accStemBar').hidden=isBand;
+  $('bandDrumsBar').hidden=!isBand;
+  $('formatSub').textContent=isBand?t('fmt_sub_band'):t('fmt_sub_acc');
+  const sb=$('startBtn').querySelector('span');
+  if(sb&&!busy)sb.textContent=isBand?t('btn_start_band'):t('btn_start_acc');
+  moveThumb($('jobModeTabs'),{instant:!animate});
+}
+$('jobModeAcc').onclick=()=>setJobMode('accompaniment');
+$('jobModeBand').onclick=()=>setJobMode('band6');
+if($('openBandModelHub'))$('openBandModelHub').onclick=()=>{openSettings();setSettingsTab('models')};
+function updateBandDrumsHint(){
+  $('bandDrumsHint').textContent=$('bandKeepDrums').checked?t('band_drums_on'):t('band_drums_off');
+}
+$('bandKeepDrums').onchange=updateBandDrumsHint;updateBandDrumsHint();
 
 function setPitch(n){
   pitch=Math.max(-12,Math.min(12,Number(n)));
@@ -306,41 +336,41 @@ $('urlTab').onclick=()=>setMode('url');
 
 function setBusy(b){
   busy=b;
-  ['startBtn','originalBtn','urlNextBtn','toStep2','fileTab','urlTab','dropzone','urlInput','pitch','format','model','stemMode','resetPitch'].forEach(id=>{if($(id))$(id).disabled=b});
+  ['startBtn','originalBtn','urlNextBtn','toStep2','fileTab','urlTab','dropzone','urlInput','pitch','format','model','stemMode','resetPitch','jobModeAcc','jobModeBand','bandKeepDrums'].forEach(id=>{if($(id))$(id).disabled=b});
   document.querySelectorAll('.cselect-btn').forEach(btn=>btn.disabled=b);
   if(b)closeAllSelects();
   document.querySelectorAll('[data-pitch]').forEach(x=>x.disabled=b);
   setPitch(pitch);
   const sb=$('startBtn').querySelector('span');
-  if(sb)sb.textContent=b?'正在製作伴奏…':'製作我的伴奏';
+  if(sb)sb.textContent=b?(jobMode==='band6'?t('btn_start_band_busy'):t('btn_start_acc_busy')):(jobMode==='band6'?t('btn_start_band'):t('btn_start_acc'));
 }
 
 /* ---------- Step 01 Upload & Navigation ---------- */
 function upload(file){
   if(!file||busy||uploading)return;
-  if(file.size>500*1024*1024)return toast('檔案上限為 500 MB');
+  if(file.size>500*1024*1024)return toast(t('err_max_mb'));
   uploading=true;source=null;$('startBtn').disabled=true;
   $('dropzone').classList.remove('loaded');$('dropPlus').textContent='…';
-  $('fileTitle').textContent=file.name;$('fileDescription').textContent='匯入中…';
+  $('fileTitle').textContent=file.name;$('fileDescription').textContent=t('drop_importing');
   const form=new FormData();form.append('file',file);
   const xhr=new XMLHttpRequest();xhr.open('POST','/api/upload');xhr.setRequestHeader('X-Aria-Token',token);
-  xhr.upload.onprogress=e=>{$('fileDescription').textContent=e.lengthComputable?`正在匯入 ${Math.round(e.loaded/e.total*100)}%`:'正在匯入…'};
+  xhr.upload.onprogress=e=>{$('fileDescription').textContent=e.lengthComputable?t('drop_importing_pct',{pct:Math.round(e.loaded/e.total*100)}):t('drop_importing')};
   xhr.onload=()=>{
     uploading=false;$('startBtn').disabled=false;
-    let r;try{r=JSON.parse(xhr.responseText)}catch{r={detail:'匯入失敗'}}
+    let r;try{r=JSON.parse(xhr.responseText)}catch{r={detail:t('drop_fail')}}
     if(xhr.status>=200&&xhr.status<300){
       source=r;
       $('dropzone').classList.add('loaded');$('dropPlus').textContent='✓';
-      $('fileDescription').textContent=`已匯入 · ${(r.bytes/1024/1024).toFixed(1)} MB · 點一下更換`;
-      $('sourceFoot').textContent='音訊已保存在本機，點下一步設定調性';
+      $('fileDescription').textContent=t('drop_loaded',{size:(r.bytes/1024/1024).toFixed(1)});
+      $('sourceFoot').textContent=t('s1_foot_ready');
       updateChosenSong();
     }else{
       $('dropPlus').textContent='＋';
-      $('fileDescription').textContent='匯入失敗，請重新選擇';
+      $('fileDescription').textContent=t('drop_fail');
       toast(r.detail);
     }
   };
-  xhr.onerror=()=>{uploading=false;$('startBtn').disabled=false;$('dropPlus').textContent='＋';$('fileDescription').textContent='連線中斷，請重新選擇';toast('無法連線至本機服務')};
+  xhr.onerror=()=>{uploading=false;$('startBtn').disabled=false;$('dropPlus').textContent='＋';$('fileDescription').textContent=t('drop_net_err');toast(t('err_no_server'))};
   xhr.send(form);
 }
 $('dropzone').onclick=()=>$('fileInput').click();
@@ -352,29 +382,36 @@ window.addEventListener('dragover',e=>e.preventDefault());
 window.addEventListener('drop',e=>e.preventDefault());
 
 $('toStep2').onclick=()=>{
-  if(uploading)return toast('音檔匯入中，請稍候');
-  if(mode==='file'&&!source)return toast('先選擇或拖入一首歌曲');
-  if(mode==='url'&&!$('urlInput').value.trim())return toast('請先貼上歌曲網址');
+  if(uploading)return toast(t('err_uploading'));
+  if(mode==='file'&&!source)return toast(t('err_pick_file'));
+  if(mode==='url'&&!$('urlInput').value.trim())return toast(t('err_paste_url'));
   updateChosenSong();setStep(2);
 };
 $('urlNextBtn').onclick=()=>{
-  if(!$('urlInput').value.trim())return toast('請先貼上歌曲網址');
+  if(!$('urlInput').value.trim())return toast(t('err_paste_url'));
   updateChosenSong();setStep(2);
 };
 
 /* ---------- Start / Cancel / Retry / Original Download ---------- */
 $('startBtn').onclick=async()=>{
   if(uploading)return;
-  if(mode==='file'&&!source)return toast('先選擇或拖入一首歌曲');
-  if(mode==='url'&&!$('urlInput').value.trim())return toast('請先貼上歌曲網址');
-  const chosen=modelCatalog.find(x=>x.id===$('model').value);
-  if(chosen&&!chosen.ready)return toast(`找不到模型（${chosen.id}），請先至 GitHub 下載對應模型放入 models/`);
-  if($('stemMode').checked&&!instrumentReady)return toast('找不到樂器分軌模型（SCNet XL IHF），請先至 GitHub 下載放入 models/scnet_xl_ihf/ 或關閉實驗開關');
+  if(mode==='file'&&!source)return toast(t('err_pick_file'));
+  if(mode==='url'&&!$('urlInput').value.trim())return toast(t('err_paste_url'));
+  if(jobMode==='band6'){
+    if(!bandModelReady){openSettings();setSettingsTab('models');return toast(t('err_band_missing'))}
+  }else{
+    const chosen=modelCatalog.find(x=>x.id===$('model').value);
+    if(chosen&&!chosen.ready)return toast(t('err_model_missing',{id:chosen.id}));
+    if($('stemMode').checked&&!instrumentReady)return toast(t('err_scnet_missing'));
+  }
   try{
     setBusy(true);
-    const j=await api('/jobs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({source_id:mode==='file'?source.source_id:null,url:mode==='url'?$('urlInput').value.trim():'',semitones:pitch,format:$('format').value,model:$('model').value,pitch_mode:$('stemMode').checked?'stems':'direct'})});
+    const body=jobMode==='band6'
+      ?{source_id:mode==='file'?source.source_id:null,url:mode==='url'?$('urlInput').value.trim():'',semitones:pitch,format:$('format').value,action:'band6',keep_drums_pitch:$('bandKeepDrums').checked}
+      :{source_id:mode==='file'?source.source_id:null,url:mode==='url'?$('urlInput').value.trim():'',semitones:pitch,format:$('format').value,model:$('model').value,pitch_mode:$('stemMode').checked?'stems':'direct'};
+    const j=await api('/jobs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     audio.pause();resetPlayer();jobId=j.id;wasRunningJob=true;autoAdvancing=false;
-    $('logCollapse').classList.remove('open');$('logBtn').setAttribute('aria-expanded','false');$('logBtn').textContent='查看工作記錄';
+    $('logCollapse').classList.remove('open');$('logBtn').setAttribute('aria-expanded','false');$('logBtn').textContent=t('btn_log_show');
     $('toStep4Btn').hidden=true;
     setStep(3);
     await poll();
@@ -383,23 +420,34 @@ $('startBtn').onclick=async()=>{
 
 $('originalBtn').onclick=async()=>{
   const url=$('urlInput').value.trim();
-  if(!url)return toast('請先貼上歌曲網址');
+  if(!url)return toast(t('err_paste_url'));
   try{
     setBusy(true);
     const j=await api('/jobs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url,action:'original'})});
-    resetPlayer();$('trackTitle').textContent='原曲下載中';jobId=j.id;wasRunningJob=true;autoAdvancing=false;
-    $('logCollapse').classList.remove('open');$('logBtn').setAttribute('aria-expanded','false');$('logBtn').textContent='查看工作記錄';
+    resetPlayer();$('trackTitle').textContent=t('btn_dl_orig_busy');jobId=j.id;wasRunningJob=true;autoAdvancing=false;
+    $('logCollapse').classList.remove('open');$('logBtn').setAttribute('aria-expanded','false');$('logBtn').textContent=t('btn_log_show');
     $('toStep4Btn').hidden=true;
     setStep(3);
     await poll();
   }catch(e){setBusy(false);toast(e.message)}
 };
 
+function clearBandMixer(){
+  if(bandMixer){
+    cancelAnimationFrame(bandMixer.raf);
+    bandMixer.items.forEach(it=>{it.audio.pause();it.audio.removeAttribute('src');it.audio.load()});
+    bandMixer=null;
+  }
+  if($('bandMixerRows'))$('bandMixerRows').replaceChildren();
+  if($('bandMixerPanel'))$('bandMixerPanel').hidden=true;
+}
+
 function resetPlayer(){
-  playbackChoice++;clearStems();audio.onloadedmetadata=null;
+  playbackChoice++;clearStems();clearBandMixer();audio.onloadedmetadata=null;
   $('abHint').hidden=true;
   document.querySelectorAll('[data-track=direct],[data-track=remixed]').forEach(x=>x.hidden=true);
   document.querySelector('[data-track=preview]').hidden=false;
+  $('trackTabs').hidden=false;
   $('originalResult').hidden=true;
   audio.pause();audio.removeAttribute('src');audio.load();
   $('waveEmpty').hidden=false;$('playBtn').disabled=true;$('folderBtn').disabled=true;$('seek').disabled=true;
@@ -451,15 +499,19 @@ function renderJob(s){
   }
   $('jobEyebrow').textContent=s.state==='complete'?'READY TO PLAY':s.state==='failed'?'LET’S TRY AGAIN':s.state==='cancelled'?'CANCELLED':'IN THE MAKING';
   $('jobTitle').textContent=s.title||'伴奏製作';
-  $('jobModel').textContent=s.action==='original'?'原曲音訊 · 未分離／未轉調':s.model?'本次模型 · '+s.model+(s.engine?' · '+s.engine:'')+(s.mdx_segment_size?' · Segment '+s.mdx_segment_size+' / '+s.mdx_overlap_mode:'')+(s.fallback_reason?' · 已改用 CPU':''):'';
+  $('jobModel').textContent=s.action==='original'?'原曲音訊 · 未分離／未轉調':s.action==='band6'?'樂團 6 軌 · BS-RoFormer-SW'+(s.engine?' · '+s.engine:'')+(s.semitones?` · ${signed(s.semitones)} 半音`+(s.keep_drums_pitch?'（保鼓原調）':''):' · 原調'):s.model?'本次模型 · '+s.model+(s.engine?' · '+s.engine:'')+(s.mdx_segment_size?' · Segment '+s.mdx_segment_size+' / '+s.mdx_overlap_mode:'')+(s.fallback_reason?' · 已改用 CPU':''):'';
   $('steps').hidden=s.action==='original';
-  if(s.action!=='original')$('jobModel').textContent+=' · R3 高品質'+(s.pitch_mode==='stems'?' · SCNet XL IHF · 反向相消保鼓'+(s.instrument_compute?' · 樂器 '+s.instrument_compute.toUpperCase():''):' · 整首轉調');
-  document.querySelectorAll('#steps span')[2].textContent=s.pitch_mode==='stems'?'03 抓鼓／相消轉調／混回':'03 保速轉調';
-  $('originalBtn').firstElementChild.textContent=s.action==='original'&&running?'下載中…':'下載原曲（不去人聲）';
-  if(s.action==='original'){$('originalHint').textContent=s.stage||'準備下載';if(running)$('startBtn').firstElementChild.textContent='原曲下載中…'}
-  $('jobStatus').textContent=(s.stage||'準備中')+(s.progress!=null&&running?` · ${Math.round(s.progress)}%`:'');
+  if(s.action==='accompaniment')$('jobModel').textContent+=' · R3 高品質'+(s.pitch_mode==='stems'?' · SCNet XL IHF · 反向相消保鼓'+(s.instrument_compute?' · 樂器 '+s.instrument_compute.toUpperCase():''):' · 整首轉調');
+  const stLabels=document.querySelectorAll('#steps span');
+  stLabels[0].textContent=t('pstep_1');
+  if(s.action==='band6'){stLabels[1].textContent=t('pstep_2_band');stLabels[2].textContent=t('pstep_3_band')}
+  else{stLabels[1].textContent=t('pstep_2_acc');stLabels[2].textContent=s.pitch_mode==='stems'?t('pstep_3_stems'):t('pstep_3_acc')}
+  stLabels[3].textContent=t('pstep_4');
+  $('originalBtn').firstElementChild.textContent=s.action==='original'&&running?t('btn_dl_orig_busy'):t('btn_dl_orig');
+  if(s.action==='original'){$('originalHint').textContent=s.stage||t('btn_dl_orig_busy');if(running)$('startBtn').firstElementChild.textContent=t('btn_start_orig_busy')}
+  $('jobStatus').textContent=(s.stage||t('s3_wait'))+(s.progress!=null&&running?` · ${Math.round(s.progress)}%`:'');
   $('jobPct').textContent=s.state==='complete'?'100%':s.state==='failed'?'!':s.state==='cancelled'?'—':(s.progress!=null?`${Math.round(s.progress)}%`:'···');
-  $('elapsed').textContent=s.elapsed?`完成耗時 ${fmt(s.elapsed)}`:s.started&&running?`已用 ${fmt(Date.now()/1000-s.started)}`:'';
+  $('elapsed').textContent=s.elapsed?t('elapsed_done',{t:fmt(s.elapsed)}):s.started&&running?t('elapsed_run',{t:fmt(Date.now()/1000-s.started)}):'';
   $('cancelBtn').hidden=!running;
   $('retryBtn').hidden=!['failed','cancelled'].includes(s.state);
   $('toStep4Btn').hidden=s.state!=='complete';
@@ -467,33 +519,163 @@ function renderJob(s){
   $('progressBar').style.width=s.state==='complete'?'100%':(s.progress||0)+'%';
   document.querySelectorAll('#steps span').forEach((x,i)=>{x.classList.toggle('active',i===s.step&&running);x.classList.toggle('done',i<s.step||s.state==='complete')});
   $('jobError').hidden=s.state!=='failed';$('jobError').textContent=s.error||'';
-  if(s.state==='cancelled')$('jobStatus').textContent='製作已停止。你可以重新嘗試，或匯入另一首歌曲。';
+  if(s.state==='cancelled')$('jobStatus').textContent=t('s3_cancelled');
+}
+
+function setupBandMixer(s){
+  clearBandMixer();
+  audio.pause();audio.removeAttribute('src');audio.load();
+  $('trackTabs').hidden=true;
+  $('abHint').hidden=false;
+  const keyText=s.semitones?(s.keep_drums_pitch?t('key_keep_drums',{st:signed(s.semitones)}):t('key_st',{st:signed(s.semitones)})):t('key_orig');
+  $('abHint').textContent=t('band_hint',{key:keyText});
+  $('waveEmpty').hidden=true;
+  peaks=s.peaks||[];
+  $('playBtn').disabled=false;$('folderBtn').disabled=false;$('seek').disabled=false;
+  $('listenHeading').textContent=s.title||t('mode_band');
+  $('trackTitle').textContent=t('band_mix_track');
+  $('trackMeta').textContent=t('band_mix_meta',{fmt:(s.format||'wav').toUpperCase()});
+  $('duration').textContent=fmt(s.duration);
+  $('currentTime').textContent='0:00';
+  $('downloadLabel').textContent=t('btn_export_zip');
+  $('downloadBtn').href=`/api/jobs/${s.id}/band/all?download=true`;
+  $('downloadBtn').classList.remove('disabled');$('downloadBtn').setAttribute('aria-disabled','false');$('downloadBtn').setAttribute('download','樂團6軌.zip');
+  $('bandMixerPanel').hidden=false;
+  $('bandMixerFoot').textContent=t('band_mix_foot',{fmt:(s.format||'wav').toUpperCase()})+(s.gain_reduction_db?` (−${s.gain_reduction_db} dB)`:'');
+
+  const rows=$('bandMixerRows');
+  const items=[];
+  const applyGains=()=>{
+    const anySolo=items.some(it=>it.solo);
+    for(const it of items){
+      const audible=anySolo?it.solo:!it.muted;
+      it.audio.volume=audible?it.vol:0;
+      it.row.classList.toggle('is-muted',!audible);
+      it.row.classList.toggle('is-solo',it.solo);
+      it.muteBtn.classList.toggle('active',it.muted);
+      it.soloBtn.classList.toggle('active',it.solo);
+    }
+  };
+  for(const st of (s.band_tracks||[])){
+    const row=document.createElement('div');row.className='band-row';
+    const meta=document.createElement('div');meta.className='band-row-meta';
+    const name=document.createElement('strong');name.textContent=getBandLabel(st.id,st.label);
+    const sub=document.createElement('span');sub.textContent=st.semitones?t('key_st',{st:signed(st.semitones)}):t('key_orig_short');
+    meta.append(name,sub);
+
+    const ms=document.createElement('div');ms.className='band-ms-group';
+    const muteBtn=document.createElement('button');muteBtn.type='button';muteBtn.className='band-ms-btn';muteBtn.textContent='M';muteBtn.title=`靜音${st.label}`;muteBtn.setAttribute('aria-label',`靜音${st.label}`);
+    const soloBtn=document.createElement('button');soloBtn.type='button';soloBtn.className='band-ms-btn';soloBtn.textContent='S';soloBtn.title=`獨奏${st.label}`;soloBtn.setAttribute('aria-label',`獨奏${st.label}`);
+    ms.append(muteBtn,soloBtn);
+
+    const volWrap=document.createElement('div');volWrap.className='band-vol-wrap';
+    const vol=document.createElement('input');vol.type='range';vol.min=0;vol.max=100;vol.step=1;vol.value=100;vol.setAttribute('aria-label',`${st.label}音量`);
+    const volPct=document.createElement('span');volPct.className='band-vol-pct';volPct.textContent='100%';
+    volWrap.append(vol,volPct);
+
+    const dl=document.createElement('a');dl.className='stem-save';dl.href=`/api/jobs/${s.id}/band/${st.id}?download=true`;dl.download=st.filename;dl.textContent='↓';dl.title=`下載${st.label}`;dl.setAttribute('aria-label',`下載${st.label}`);
+
+    const a=document.createElement('audio');a.preload='auto';a.dataset.bandStem='1';a.src=`/api/jobs/${s.id}/band/${st.id}`;
+    row.append(meta,ms,volWrap,dl,a);
+    rows.append(row);
+
+    const item={id:st.id,row,audio:a,muteBtn,soloBtn,vol:1,muted:false,solo:false};
+    muteBtn.onclick=()=>{item.muted=!item.muted;if(item.muted)item.solo=false;applyGains()};
+    soloBtn.onclick=()=>{item.solo=!item.solo;if(item.solo)item.muted=false;applyGains()};
+    vol.oninput=()=>{item.vol=Number(vol.value)/100;volPct.textContent=`${vol.value}%`;applyGains()};
+    items.push(item);
+  }
+  const master=items[0]?.audio;
+  const state={items,playing:false,duration:s.duration||0,raf:0};
+  bandMixer=state;
+  const syncSeek=t=>{
+    const dur=master&&Number.isFinite(master.duration)&&master.duration>0?master.duration:state.duration;
+    $('currentTime').textContent=fmt(t);
+    $('duration').textContent=fmt(dur);
+    $('seek').value=dur?Math.min(100,t/dur*100):0;
+    // Update waveform playhead using virtual currentTime
+    const c=$('waveform'),dpr=window.devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight;
+    if(!w)return;
+    c.width=w*dpr;c.height=h*dpr;
+    const ctx=c.getContext('2d');ctx.scale(dpr,dpr);
+    const stepPx=5,count=Math.floor(w/stepPx),position=dur?t/dur:0;
+    const maxPeak=peaks.length?Math.max(...peaks,.001):1;
+    for(let i=0;i<count;i++){
+      const p=peaks.length?peaks[Math.floor(i/count*peaks.length)]/maxPeak:.1;
+      const barH=Math.max(4,Math.min(.86,p)*h*.78);
+      ctx.fillStyle=i/count<=position?'#0A0A0A':'#DDDDD7';
+      ctx.beginPath();ctx.roundRect(i*stepPx,(h-barH)/2,2.2,barH,1.1);ctx.fill();
+    }
+    const px=Math.max(3,Math.min(w-3,position*w));
+    ctx.fillStyle='#0A0A0A';ctx.fillRect(px-.5,0,1,h);
+    ctx.beginPath();ctx.arc(px,3.5,3,0,Math.PI*2);ctx.fill();
+  };
+  const tick=()=>{
+    if(!bandMixer||bandMixer!==state||!state.playing)return;
+    const t=master?master.currentTime:0;
+    for(const it of items){
+      if(it.audio!==master&&Math.abs(it.audio.currentTime-t)>0.18){
+        try{it.audio.currentTime=t}catch{}
+      }
+    }
+    syncSeek(t);
+    state.raf=requestAnimationFrame(tick);
+  };
+  state.play=()=>{
+    if(!items.length)return;
+    audio.pause();
+    state.playing=true;
+    $('playBtn').textContent='Ⅱ';$('playBtn').setAttribute('aria-label','暫停');
+    const t=master?master.currentTime:0;
+    Promise.all(items.map(it=>{try{it.audio.currentTime=t}catch{};return it.audio.play().catch(()=>{})})).then(()=>{tick()});
+  };
+  state.pause=()=>{
+    state.playing=false;
+    cancelAnimationFrame(state.raf);
+    items.forEach(it=>it.audio.pause());
+    $('playBtn').textContent='▶';$('playBtn').setAttribute('aria-label','播放');
+  };
+  state.seekTo=t=>{
+    const clamped=Math.max(0,Math.min(state.duration||t,t));
+    items.forEach(it=>{try{it.audio.currentTime=clamped}catch{}});
+    syncSeek(clamped);
+  };
+  if(master)master.onended=()=>state.pause();
+  if($('bandResetMix'))$('bandResetMix').onclick=()=>{
+    items.forEach((it,idx)=>{it.muted=false;it.solo=false;it.vol=1;const r=rows.querySelectorAll('.band-row')[idx];if(r){r.querySelector('input[type=range]').value=100;r.querySelector('.band-vol-pct').textContent='100%'}});
+    applyGains();
+  };
+  applyGains();
+  syncSeek(0);
 }
 
 function loadResult(s){
   renderStems(s);
+  if(s.action==='band6'){setupBandMixer(s);return}
+  clearBandMixer();
+  $('trackTabs').hidden=false;
   const original=s.action==='original';
   $('abHint').hidden=!s.ab_available;
   document.querySelector('[data-track=preview]').hidden=!!s.ab_available;
   document.querySelectorAll('[data-track=direct],[data-track=remixed]').forEach(x=>x.hidden=!s.ab_available);
-  if(s.zero_bypass)$('abHint').textContent='0 半音：A / B 均保留原調伴奏，已略過樂器分離與轉調。';
-  else if(s.zero_pitch)$('abHint').textContent='0 半音：已保留原調伴奏（無須轉調）。';
-  else if(s.drum_mix_method==='phase_cancellation')$('abHint').textContent='同一份原調伴奏 · 同一半音 · 共用峰值保護增益。B 版以「原伴奏 − 鼓」反向相消只轉調一次，再混回原調鼓。';
-  else $('abHint').textContent='同一份原調伴奏 · 同一半音 · 共用峰值保護增益。切換 A / B 保留播放位置；B 的鼓保持原調。';
+  if(s.zero_bypass)$('abHint').textContent=t('ab_zero_bypass');
+  else if(s.zero_pitch)$('abHint').textContent=t('ab_zero_pitch');
+  else if(s.drum_mix_method==='phase_cancellation')$('abHint').textContent=t('ab_cancel');
+  else $('abHint').textContent=t('ab_default');
   $('waveEmpty').hidden=true;peaks=s.peaks||[];
   document.querySelectorAll('[data-track]').forEach(x=>x.disabled=original&&x.dataset.track!=='original');
   $('playBtn').disabled=false;$('folderBtn').disabled=false;$('seek').disabled=false;
   $('trackTitle').textContent=s.title;$('duration').textContent=fmt(s.duration);
-  $('listenHeading').textContent=s.title||(original?'試聽原曲音訊':'試聽你的新版本');
-  $('downloadLabel').textContent=original?'儲存原曲':'匯出伴奏';
+  $('listenHeading').textContent=s.title||t('s4_heading');
+  $('downloadLabel').textContent=original?t('btn_save_orig'):t('btn_export_acc');
   $('downloadBtn').href=`/api/jobs/${jobId}/audio/export?download=true`;
   $('downloadBtn').classList.remove('disabled');$('downloadBtn').setAttribute('aria-disabled','false');$('downloadBtn').setAttribute('download',s.export);
   if(original){
     setMode('url',{animate:false});$('urlInput').value=s.url||$('urlInput').value;
     $('originalTitle').textContent=s.title;
-    $('originalFormat').textContent=`${s.original_format||'來源格式'} · ${s.preservation||'原曲音訊'}${s.source_cached?' · 重用本機檔案':''}`;
+    $('originalFormat').textContent=`${s.original_format||''} · ${s.preservation||t('trk_original')}`;
     $('originalSave').href=$('downloadBtn').href;$('originalSave').setAttribute('download',s.export);
-    $('originalResult').hidden=false;$('originalHint').textContent='原曲已準備好；也可接著選擇模型製作伴奏';
+    $('originalResult').hidden=false;$('originalHint').textContent=t('url_hint_ready');
   }
   switchTrack(original?'original':s.ab_available?'remixed':'preview');
   moveThumb($('trackTabs'),{instant:true});
@@ -506,44 +688,44 @@ function updateDownloadButton(kind){
   const lbl=$('downloadLabel');
   if(currentJob.action==='original'){
     $('downloadBtn').href=`/api/jobs/${jobId}/audio/export?download=true`;
-    if(lbl)lbl.textContent='儲存原曲';
+    if(lbl)lbl.textContent=t('btn_save_orig');
     $('downloadBtn').setAttribute('download',currentJob.export||`${baseTitle}_原曲`);
     return;
   }
   if(kind==='original'){
     $('downloadBtn').href=`/api/jobs/${jobId}/audio/original?download=true`;
-    if(lbl)lbl.textContent='匯出原曲';
+    if(lbl)lbl.textContent=t('btn_export_orig');
     $('downloadBtn').setAttribute('download',`${baseTitle}_原曲.wav`);
   }else if(kind==='instrumental'){
     $('downloadBtn').href=`/api/jobs/${jobId}/audio/instrumental?download=true`;
-    if(lbl)lbl.textContent='匯出原調伴奏';
+    if(lbl)lbl.textContent=t('btn_export_inst');
     $('downloadBtn').setAttribute('download',currentJob.export_instrumental||`${baseTitle}_原調伴奏.wav`);
   }else if(kind==='direct'){
     $('downloadBtn').href=`/api/jobs/${jobId}/audio/export_direct?download=true`;
-    if(lbl)lbl.textContent='匯出 A 整首';
+    if(lbl)lbl.textContent=t('btn_export_direct');
     $('downloadBtn').setAttribute('download',currentJob.export_direct||currentJob.export);
   }else if(kind==='remixed'){
     $('downloadBtn').href=`/api/jobs/${jobId}/audio/export_remixed?download=true`;
-    if(lbl)lbl.textContent='匯出 B 相消';
+    if(lbl)lbl.textContent=t('btn_export_remixed');
     $('downloadBtn').setAttribute('download',currentJob.export_remixed||currentJob.export);
   }else{
     const semi=currentJob.semitones??0;
     $('downloadBtn').href=`/api/jobs/${jobId}/audio/export?download=true`;
-    if(lbl)lbl.textContent=semi?`匯出轉調伴奏（${signed(semi)}）`:'匯出原調伴奏';
+    if(lbl)lbl.textContent=semi?t('btn_export_shifted',{st:signed(semi)}):t('btn_export_inst');
     $('downloadBtn').setAttribute('download',currentJob.export);
   }
 }
 
-function switchTrack(kind){const choice=++playbackChoice;updateDownloadButton(kind);const time=audio.currentTime||0;const playing=!audio.paused;track=kind;peaks=currentJob?.waveforms?.[kind]||currentJob?.peaks||[];audio.src=`/api/jobs/${jobId}/audio/${kind}`;audio.onloadedmetadata=()=>{audio.currentTime=Math.min(time,audio.duration||0);$('duration').textContent=fmt(audio.duration);if(playing&&choice===playbackChoice)audio.play().catch(()=>toast('請點播放開始試聽'))};document.querySelectorAll('[data-track]').forEach(x=>{const on=x.dataset.track===kind;x.classList.toggle('selected',on);x.classList.toggle('sel',on);x.setAttribute('aria-pressed',String(on))});if(typeof moveThumb==='function')moveThumb($('trackTabs'));$('trackTitle').textContent=currentJob?.action==='original'?(currentJob.title||'原曲音訊'):(labels[kind]||currentJob?.title||'');$('trackMeta').textContent=currentJob?.action==='original'?`原曲音訊 · ${currentJob.original_format} · 未分離／未轉調`:`44.1 kHz · ${['preview','direct','remixed'].includes(kind)?`${signed(currentJob?.semitones??0)} 半音`:'原始調性'} · 所見即所得匯出`;drawWave()}
+function switchTrack(kind){const choice=++playbackChoice;updateDownloadButton(kind);const time=audio.currentTime||0;const playing=!audio.paused;track=kind;peaks=currentJob?.waveforms?.[kind]||currentJob?.peaks||[];audio.src=`/api/jobs/${jobId}/audio/${kind}`;audio.onloadedmetadata=()=>{audio.currentTime=Math.min(time,audio.duration||0);$('duration').textContent=fmt(audio.duration);if(playing&&choice===playbackChoice)audio.play().catch(()=>toast(t('play_err')))};document.querySelectorAll('[data-track]').forEach(x=>{const on=x.dataset.track===kind;x.classList.toggle('selected',on);x.classList.toggle('sel',on);x.setAttribute('aria-pressed',String(on))});if(typeof moveThumb==='function')moveThumb($('trackTabs'));$('trackTitle').textContent=currentJob?.action==='original'?(currentJob.title||t('trk_original')):(getLabels()[kind]||currentJob?.title||'');$('trackMeta').textContent=currentJob?.action==='original'?t('meta_orig',{fmt:currentJob.original_format||''}):t('meta_acc',{key:['preview','direct','remixed'].includes(kind)?t('key_st',{st:signed(currentJob?.semitones??0)}):t('key_orig')});drawWave()}
 document.querySelectorAll('[data-track]').forEach(x=>x.onclick=()=>switchTrack(x.dataset.track));
 
 /* ---------- Playback & Crisp Fine-Line Waveform ---------- */
-$('playBtn').onclick=()=>{if(audio.paused)audio.play().catch(()=>toast('無法播放，請檢查輸出檔案'));else audio.pause()};
+$('playBtn').onclick=()=>{if(bandMixer){if(bandMixer.playing)bandMixer.pause();else bandMixer.play();return}if(audio.paused)audio.play().catch(()=>toast(t('play_err')));else audio.pause()};
 audio.onplay=()=>{$('playBtn').textContent='Ⅱ';$('playBtn').setAttribute('aria-label','暫停')};
 audio.onpause=()=>{$('playBtn').textContent='▶';$('playBtn').setAttribute('aria-label','播放')};
 audio.ontimeupdate=()=>{$('currentTime').textContent=fmt(audio.currentTime);$('seek').value=audio.duration?audio.currentTime/audio.duration*100:0;drawWave()};
-audio.onerror=()=>{if(audio.getAttribute('src'))toast('音訊無法載入，請重新整理或開啟輸出資料夾')};
-$('seek').oninput=()=>{if(audio.duration)audio.currentTime=Number($('seek').value)/100*audio.duration};
+audio.onerror=()=>{if(audio.getAttribute('src'))toast(t('load_err'))};
+$('seek').oninput=()=>{if(bandMixer){bandMixer.seekTo(Number($('seek').value)/100*(bandMixer.duration||0));return}if(audio.duration)audio.currentTime=Number($('seek').value)/100*audio.duration};
 
 function drawWave(){
   const c=$('waveform'),dpr=window.devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight;
@@ -574,9 +756,9 @@ $('toStep4Btn').onclick=()=>setStep(4);
 $('folderBtn').onclick=async()=>{try{await api('/jobs/'+jobId+'/open-folder',{method:'POST'})}catch(e){toast(e.message)}};
 $('logBtn').onclick=async()=>{
   const willOpen=!$('logCollapse').classList.contains('open');
-  if(!willOpen){$('logCollapse').classList.remove('open');$('logBtn').setAttribute('aria-expanded','false');$('logBtn').textContent='查看工作記錄';return}
-  if(!jobId)return toast('尚無執行中的製作記錄');
-  try{$('logText').textContent=(await api('/jobs/'+jobId+'/log')).text||'記錄準備中';$('logCollapse').classList.add('open');$('logBtn').setAttribute('aria-expanded','true');$('logBtn').textContent='收合工作記錄'}catch(e){toast(e.message)}
+  if(!willOpen){$('logCollapse').classList.remove('open');$('logBtn').setAttribute('aria-expanded','false');$('logBtn').textContent=t('btn_log_show');return}
+  if(!jobId)return toast(t('log_empty'));
+  try{$('logText').textContent=(await api('/jobs/'+jobId+'/log')).text||t('log_preparing');$('logCollapse').classList.add('open');$('logBtn').setAttribute('aria-expanded','true');$('logBtn').textContent=t('btn_log_hide')}catch(e){toast(e.message)}
 };
 $('newSongBtn').onclick=()=>setStep(1);
 
@@ -612,11 +794,13 @@ motion();$('reduceMotion').onchange=motion;
 /* ---------- Model Hub & Custom Folder ---------- */
 let modelDlTimer=null;
 function updateEnginePill(anyReady,rbReady,hardware){
-  $('engineStatus').textContent=anyReady&&rbReady?(hardware?.label||'CPU'):(!anyReady?'找不到模型':'引擎未就緒');
+  lastEngineArgs={anyReady,rbReady,hardware};
+  $('engineStatus').textContent=anyReady&&rbReady?(hardware?.label||'CPU'):(!anyReady?t('engine_no_model'):t('engine_not_ready'));
   const pill=$('enginePill');
   if(pill){pill.classList.remove('is-ready','is-warn','is-error');pill.classList.add(!anyReady||!rbReady?'is-warn':(hardware?.mode==='cuda'?'is-ready':'is-warn'))}
 }
 function renderRecommendedModels(data){
+  lastModelsData=data;
   const list=$('recommendedModels');
   if(!list)return;
   list.replaceChildren();
@@ -639,21 +823,21 @@ function renderRecommendedModels(data){
       trackEl.append(fill);
       const txt=document.createElement('span');txt.className='hub-progress-text';
       const spd=dl.speed_mbps?` · ${dl.speed_mbps.toFixed(1)} MB/s`:'';
-      txt.textContent=`下載中 ${dl.progress!=null?dl.progress.toFixed(1)+'%':''}${spd}（${((dl.downloaded||0)/1048576).toFixed(1)} / ${((dl.total||0)/1048576).toFixed(1)} MB）`;
+      txt.textContent=t('hub_downloading',{pct:dl.progress!=null?dl.progress.toFixed(1)+'%':'',spd,cur:((dl.downloaded||0)/1048576).toFixed(1),tot:((dl.total||0)/1048576).toFixed(1)});
       wrap.append(trackEl,txt);info.append(wrap);
     }else if(dl.model_id===rec.id&&dl.state==='failed'&&dl.error){
       const err=document.createElement('p');err.className='hub-msg err';err.textContent=dl.error;info.append(err);
     }
     const act=document.createElement('div');act.className='hub-row-action';
     if(rec.ready){
-      const tag=document.createElement('span');tag.className='hub-ready-tag';tag.textContent='● 已就緒';
+      const tag=document.createElement('span');tag.className='hub-ready-tag';tag.textContent=t('badge_ready');
       act.append(tag);
     }else if(isDownloading&&dl.model_id===rec.id){
-      const btn=document.createElement('button');btn.type='button';btn.className='btn-pill-light hub-sm-btn';btn.textContent='取消';
+      const btn=document.createElement('button');btn.type='button';btn.className='btn-pill-light hub-sm-btn';btn.textContent=t('hub_cancel_btn');
       btn.onclick=async()=>{try{await api('/models/download/cancel',{method:'POST'});refreshModelsHub()}catch(e){toast(e.message)}};
       act.append(btn);
     }else{
-      const btn=document.createElement('button');btn.type='button';btn.className='btn-pill hub-sm-btn';btn.textContent='下載 ↓';
+      const btn=document.createElement('button');btn.type='button';btn.className='btn-pill hub-sm-btn';btn.textContent=t('hub_dl_btn');
       btn.disabled=isDownloading;
       btn.onclick=async()=>{
         try{await api('/models/download',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:rec.id})});refreshModelsHub()}
@@ -668,12 +852,12 @@ function renderRecommendedModels(data){
   const scInfo=document.createElement('div');scInfo.className='hub-row-info';
   const scTitle=document.createElement('div');scTitle.className='hub-row-title';
   const scStrong=document.createElement('strong');scStrong.textContent='SCNet XL IHF';
-  const scSlot=document.createElement('span');scSlot.className='hub-slot';scSlot.textContent='鼓分離 / 反向相消法';
+  const scSlot=document.createElement('span');scSlot.className='hub-slot';scSlot.textContent=t('hub_scnet_slot');
   scTitle.append(scStrong,scSlot);
-  const scDesc=document.createElement('p');scDesc.className='hub-row-desc';scDesc.textContent='搭配實驗開關抓出鼓軌，進行無損反向相消保鼓轉調。';
+  const scDesc=document.createElement('p');scDesc.className='hub-row-desc';scDesc.textContent=t('hub_scnet_desc');
   scInfo.append(scTitle,scDesc);
   const scAct=document.createElement('div');scAct.className='hub-row-action';
-  const scTag=document.createElement('span');scTag.className='hub-ready-tag';scTag.textContent=data.instrument_model?.ready?'● 已就緒':'⚠ 未安裝';
+  const scTag=document.createElement('span');scTag.className='hub-ready-tag';scTag.textContent=data.instrument_model?.ready?t('badge_ready'):t('badge_not_installed');
   scAct.append(scTag);scRow.append(scInfo,scAct);list.append(scRow);
 }
 async function refreshModelsHub(){
@@ -682,14 +866,17 @@ async function refreshModelsHub(){
     const data=await api('/models');
     rebuildModelSelect(data.models||[]);
     instrumentReady=!!data.instrument_model?.ready;
-    $('stemReady').textContent=instrumentReady?'● SCNet XL IHF 已就緒':'⚠ 找不到樂器模型，請先至 GitHub 下載放入 models/scnet_xl_ihf/';
-    if($('diskFreeInfo')&&data.disk_free_mb!=null)$('diskFreeInfo').textContent=`${(data.disk_free_mb/1024).toFixed(1)} GB 可用`;
+    bandModelReady=!!data.band_model?.ready;
+    if($('bandModelReady'))$('bandModelReady').textContent=bandModelReady?t('badge_ready'):t('badge_not_installed');
+    if($('openBandModelHub'))$('openBandModelHub').hidden=bandModelReady;
+    $('stemReady').textContent=instrumentReady?t('stem_ready_ok'):t('stem_ready_missing');
+    if($('diskFreeInfo')&&data.disk_free_mb!=null)$('diskFreeInfo').textContent=t('eng_disk_free',{gb:(data.disk_free_mb/1024).toFixed(1)});
     if($('customModelsInput')&&document.activeElement!==$('customModelsInput'))$('customModelsInput').value=data.custom_models_dir||'';
     renderRecommendedModels(data);
     if(data.download?.state==='downloading'){
       modelDlTimer=setTimeout(refreshModelsHub,650);
     }else if(data.download?.state==='complete'&&refreshModelsHub._lastState==='downloading'){
-      toast(`${data.download.label||'模型'} 下載完成，已加入選單`);
+      toast(t('hub_dl_done',{label:data.download.label||'Model'}));
     }
     refreshModelsHub._lastState=data.download?.state||'idle';
   }catch(e){toast(e.message)}
@@ -701,7 +888,7 @@ async function saveCustomDir(rawPath){
     const r=await api('/models/custom-dir',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:rawPath})});
     $('customModelsInput').value=r.custom_models_dir||'';
     rebuildModelSelect(r.models||[]);
-    if(msg){msg.hidden=false;msg.className='hub-msg';msg.textContent=r.custom_models_dir?`已載入自訂資料夾，共偵測到 ${(r.models||[]).filter(m=>m.source==='custom').length} 個自訂模型。`:'已清除自訂資料夾。'}
+    if(msg){msg.hidden=false;msg.className='hub-msg';msg.textContent=r.custom_models_dir?t('hub_custom_loaded',{n:(r.models||[]).filter(m=>m.source==='custom').length}):t('hub_custom_cleared')}
     refreshModelsHub();
   }catch(e){
     if(msg){msg.hidden=false;msg.className='hub-msg err';msg.textContent=e.message}
@@ -710,38 +897,51 @@ async function saveCustomDir(rawPath){
 if($('applyCustomDir'))$('applyCustomDir').onclick=()=>saveCustomDir($('customModelsInput').value.trim());
 if($('clearCustomDir'))$('clearCustomDir').onclick=()=>saveCustomDir('');
 
+function renderHistoryList(rows){
+  lastHistoryRows=rows;
+  $('historyList').replaceChildren();
+  if(!rows.length){
+    const p=document.createElement('p');p.textContent=t('hist_empty');p.className='source-note';$('historyList').append(p);
+    return;
+  }
+  const locale=window.ARIA_I18N?.getLang()||'zh-TW';
+  for(const row of rows){
+    const b=document.createElement('button');b.className='history-card';
+    const left=document.createElement('div'),title=document.createElement('strong'),meta=document.createElement('small'),right=document.createElement('span');
+    title.textContent=row.title;
+    const dt=new Date(row.created*1000).toLocaleString(locale);
+    meta.textContent=row.action==='original'?`${dt} · ${t('hist_orig')} · ${row.original_format||''}`:row.action==='band6'?`${dt} · ${t('mode_band')} · ${row.semitones?t('key_st',{st:signed(row.semitones)}):t('key_orig_short')} · ${row.format.toUpperCase()} · BS-RoFormer-SW`:`${dt} · ${t('key_st',{st:signed(row.semitones)})} · ${row.format.toUpperCase()} · ${row.model||'UVR-MDX-NET-Inst_HQ_3.onnx'}`;
+    right.textContent={complete:t('hist_open'),failed:t('hist_failed'),cancelled:t('hist_cancelled'),running:t('hist_running')}[row.state]||row.stage;
+    left.append(title,meta);b.append(left,right);
+    b.onclick=async()=>{
+      if(busy&&jobId!==row.id)return toast(t('hist_busy_warn'));
+      clearTimeout(pollTimer);jobId=row.id;wasRunningJob=false;
+      if(row.action==='band6'){
+        setJobMode('band6',{animate:false});
+        setPitch(row.semitones);$('bandKeepDrums').checked=row.keep_drums_pitch!==false;updateBandDrumsHint();
+        $('format').value=row.format;syncCSelect('format');
+      }else if(row.action!=='original'){
+        setJobMode('accompaniment',{animate:false});
+        setPitch(row.semitones);$('stemMode').checked=row.pitch_mode==='stems';stemInfo();
+        $('format').value=row.format;syncCSelect('format');
+        if(row.model){$('model').value=row.model;modelInfo()}
+      }
+      resetPlayer();
+      setStep(row.state==='complete'?4:3,{force:true});
+      await poll();
+    };
+    $('historyList').append(b);
+  }
+}
+
 async function history(){
   try{
     const rows=await api('/jobs');
     $('stepperWrap').hidden=true;
     $('viewStack').hidden=true;
     $('historySection').hidden=false;
-    $('historyList').replaceChildren();
     $('historyNav').classList.add('active');$('workspaceNav').classList.remove('active');
-    if(!rows.length){
-      const p=document.createElement('p');p.textContent='還沒有製作記錄。完成第一首伴奏，就會出現在這裡。';p.className='source-note';$('historyList').append(p);
-    }
-    for(const row of rows){
-      const b=document.createElement('button');b.className='history-card';
-      const left=document.createElement('div'),title=document.createElement('strong'),meta=document.createElement('small'),right=document.createElement('span');
-      title.textContent=row.title;
-      meta.textContent=row.action==='original'?`${new Date(row.created*1000).toLocaleString('zh-TW')} · 原曲下載 · ${row.original_format||'來源音訊格式'}`:`${new Date(row.created*1000).toLocaleString('zh-TW')} · ${signed(row.semitones)} 半音 · ${row.format.toUpperCase()} · ${row.model||'UVR-MDX-NET-Inst_HQ_3.onnx'} · ${row.pitch_mode==='stems'?'反向相消保鼓 · SCNet XL IHF':'整首 R3'}`;
-      right.textContent={complete:'試聽版本 ↗',failed:'查看失敗原因',cancelled:'已取消',running:'處理中'}[row.state]||row.stage;
-      left.append(title,meta);b.append(left,right);
-      b.onclick=async()=>{
-        if(busy&&jobId!==row.id)return toast('請先完成或取消目前的製作');
-        clearTimeout(pollTimer);jobId=row.id;wasRunningJob=false;
-        if(row.action!=='original'){
-          setPitch(row.semitones);$('stemMode').checked=row.pitch_mode==='stems';stemInfo();
-          $('format').value=row.format;syncCSelect('format');
-          if(row.model){$('model').value=row.model;modelInfo()}
-        }
-        resetPlayer();
-        setStep(row.state==='complete'?4:3,{force:true});
-        await poll();
-      };
-      $('historyList').append(b);
-    }
+    renderHistoryList(rows);
   }catch(e){toast(e.message)}
 }
 $('historyNav').onclick=history;
@@ -756,20 +956,49 @@ document.addEventListener('keydown',e=>{
   }
 });
 
+function refreshDynamicI18n(){
+  $('format').querySelectorAll('option').forEach(o=>{if(o.dataset.i18n)o.textContent=t(o.dataset.i18n)});
+  const fcs=document.querySelector('.cselect[data-for="format"]');
+  if(fcs?._renderOpts)fcs._renderOpts();
+  syncCSelect('format');
+  rebuildModelSelect(modelCatalog,$('model').value||'');
+  stemInfo();
+  updateBandDrumsHint();
+  setJobMode(jobMode,{animate:false});
+  updateChosenSong();
+  if($('bandModelReady'))$('bandModelReady').textContent=bandModelReady?t('badge_ready'):t('badge_not_installed');
+  $('stemReady').textContent=instrumentReady?t('stem_ready_ok'):t('stem_ready_missing');
+  if(lastEngineArgs)updateEnginePill(lastEngineArgs.anyReady,lastEngineArgs.rbReady,lastEngineArgs.hardware);
+  if(lastModelsData)renderRecommendedModels(lastModelsData);
+  if(lastHistoryRows&&!$('historySection').hidden)renderHistoryList(lastHistoryRows);
+  if(currentJob){renderJob(currentJob);if(currentJob.state==='complete')loadResult(currentJob)}
+  if(lastBootConfig?.disk_free_mb!=null&&$('diskFreeInfo'))$('diskFreeInfo').textContent=t('eng_disk_free',{gb:(lastBootConfig.disk_free_mb/1024).toFixed(1)});
+  requestAnimationFrame(()=>document.querySelectorAll('.seg-group').forEach(g=>moveThumb(g,{instant:true})));
+}
+
 /* ---------- Boot Config & Restore Active/Last Job ---------- */
 (async()=>{
+  if(window.ARIA_I18N){
+    window.ARIA_I18N.init();
+    window.ARIA_I18N.onChange(refreshDynamicI18n);
+  }
+  refreshDynamicI18n();
   try{
     const c=await api('/config');
+    lastBootConfig=c;
     token=c.token;if(c.repo_url)repoUrl=c.repo_url;
     modelCatalog=c.models||[];
     instrumentReady=!!c.instrument_model?.ready;
-    $('stemReady').textContent=instrumentReady?'● SCNet XL IHF 已就緒':'⚠ 找不到樂器模型，請先至 GitHub 下載放入 models/scnet_xl_ihf/';
+    bandModelReady=!!c.band_model?.ready;
+    if($('bandModelReady'))$('bandModelReady').textContent=bandModelReady?t('badge_ready'):t('badge_not_installed');
+    if($('openBandModelHub'))$('openBandModelHub').hidden=bandModelReady;
+    $('stemReady').textContent=instrumentReady?t('stem_ready_ok'):t('stem_ready_missing');
     const saved=localStorage.getItem('aria-model');
     rebuildModelSelect(modelCatalog,saved||'');
     syncCSelect('format');
     const anyReady=modelCatalog.some(m=>m.ready);
     updateEnginePill(anyReady,c.rubberband_ready,c.hardware);
-    if($('diskFreeInfo')&&c.disk_free_mb!=null)$('diskFreeInfo').textContent=`${(c.disk_free_mb/1024).toFixed(1)} GB 可用`;
+    if($('diskFreeInfo')&&c.disk_free_mb!=null)$('diskFreeInfo').textContent=t('eng_disk_free',{gb:(c.disk_free_mb/1024).toFixed(1)});
     if($('customModelsInput'))$('customModelsInput').value=c.custom_models_dir||'';
     renderRecommendedModels({recommended:c.recommended_models||[],download:c.model_download||{state:'idle'},instrument_model:c.instrument_model});
     if(c.model_download?.state==='downloading')refreshModelsHub();
@@ -784,7 +1013,7 @@ document.addEventListener('keydown',e=>{
     if(active){jobId=active.id;wasRunningJob=true;setStep(3,{instant:true});poll()}
     else if(rows[0]?.state==='complete'){jobId=rows[0].id;wasRunningJob=false;poll()}
   }catch(e){
-    $('engineStatus').textContent='服務未連線';
+    $('engineStatus').textContent=t('engine_offline');
     const pill=$('enginePill');if(pill){pill.classList.remove('is-ready','is-warn');pill.classList.add('is-error')}
     toast(e.message);
   }
@@ -796,7 +1025,7 @@ document.addEventListener('keydown',e=>{
 
 // All audition sources share one playback lane, including A/B and original.
 document.addEventListener('play',event=>{
- if(event.target.tagName==='AUDIO'){playbackChoice++;document.querySelectorAll('audio').forEach(a=>{if(a!==event.target)a.pause()})}
+ if(event.target.tagName==='AUDIO'&&!event.target.dataset?.bandStem){if(typeof bandMixer!=='undefined'&&bandMixer?.playing)bandMixer.pause();playbackChoice++;document.querySelectorAll('audio').forEach(a=>{if(a!==event.target)a.pause()})}
 },true);
 function clearStems(){}
 function renderStems(){}

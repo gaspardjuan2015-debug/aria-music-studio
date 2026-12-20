@@ -83,7 +83,37 @@ RECOMMENDED_MODELS = [
             },
         ],
     },
+    {
+        'id': 'BS-Roformer-SW.ckpt',
+        'slot': 'band_6stem',
+        'slot_label': '樂團 6 軌（人聲／鼓／貝斯／吉他／鋼琴／其他）',
+        'label': 'BS-RoFormer-SW',
+        'description': '目前開源 6 軌樂團分軌最強模型，專為樂團排練、消音練習與樂手扒譜設計。建議 6–8 GB+ 顯存。',
+        'arch': 'mdxc',
+        'size_mb': 667,
+        'license_note': '第三方社群權重 · 僅供個人／研究使用，授權以原作者頁面為準',
+        'files': [
+            {
+                'filename': 'BS-Roformer-SW.ckpt',
+                'urls': [
+                    'https://huggingface.co/enerjazzer/BS-ROFO-SW-Fixed/resolve/main/BS-Rofo-SW-Fixed.ckpt',
+                    'https://huggingface.co/FractalSurfer/BS-RoFormer-SW-6stem/resolve/main/BS-Rofo-SW-Fixed.ckpt',
+                ],
+                'expected_bytes': 699412152,
+                'sha256': '24e7d35ee9c64415673d3fd33e06a67cac2c103c5df6267ba1576459c775916e',
+            },
+            {
+                'filename': 'BS-Roformer-SW.yaml',
+                'urls': [
+                    'https://huggingface.co/enerjazzer/BS-ROFO-SW-Fixed/resolve/main/BS-Rofo-SW-Fixed.yaml',
+                    'https://huggingface.co/FractalSurfer/BS-RoFormer-SW-6stem/resolve/main/BS-Rofo-SW-Fixed.yaml',
+                ],
+            },
+        ],
+    },
 ]
+
+BAND_6STEM_FILENAMES = ('BS-Roformer-SW.ckpt', 'BS-Rofo-SW-Fixed.ckpt')
 
 # Known friendly labels for lightweight/legacy models found in models/ or custom folders.
 KNOWN_MODELS = {
@@ -191,7 +221,7 @@ def discover_models(root: Path, data_dir: Path) -> list[dict]:
                 continue
             ext = entry.suffix.lower()
             name = entry.name
-            if name in found:
+            if name in found or name in BAND_6STEM_FILENAMES:
                 continue
             if ext == '.onnx':
                 known = KNOWN_MODELS.get(name)
@@ -253,8 +283,10 @@ def discover_models(root: Path, data_dir: Path) -> list[dict]:
             })
         seen.add(name)
 
-    # Put ready recommended RoFormers right after known built-ins (or first if ready).
+    # Put ready recommended RoFormers right after known built-ins (skip 6-stem band model).
     for rec in RECOMMENDED_MODELS:
+        if rec.get('slot') == 'band_6stem':
+            continue
         rid = rec['id']
         if rid in found and rid not in seen:
             ordered.append(found[rid])
@@ -267,6 +299,37 @@ def discover_models(root: Path, data_dir: Path) -> list[dict]:
             seen.add(name)
 
     return ordered
+
+
+def band_6stem_status(root: Path, data_dir: Path) -> dict:
+    """Locate a ready 6-stem BS-RoFormer-SW checkpoint + yaml in models/ or custom dir."""
+    settings = load_settings(data_dir)
+    models_dir = root / 'models'
+    custom_dir_str = settings.get('custom_models_dir', '')
+    dirs = [models_dir]
+    if custom_dir_str and Path(custom_dir_str).is_dir() and Path(custom_dir_str).resolve() != models_dir.resolve():
+        dirs.append(Path(custom_dir_str))
+    for folder in dirs:
+        for ckpt_name in BAND_6STEM_FILENAMES:
+            ckpt = folder / ckpt_name
+            yaml_path = folder / (Path(ckpt_name).stem + '.yaml')
+            if ckpt.is_file() and yaml_path.is_file():
+                return {
+                    'id': 'BS-Roformer-SW.ckpt',
+                    'filename': ckpt_name,
+                    'yaml_file': yaml_path.name,
+                    'label': 'BS-RoFormer-SW · 六軌',
+                    'ready': True,
+                    'model_dir': str(folder),
+                }
+    return {
+        'id': 'BS-Roformer-SW.ckpt',
+        'filename': 'BS-Roformer-SW.ckpt',
+        'yaml_file': 'BS-Roformer-SW.yaml',
+        'label': 'BS-RoFormer-SW · 六軌',
+        'ready': False,
+        'model_dir': str(models_dir),
+    }
 
 
 def resolve_model_entry(root: Path, data_dir: Path, model_id: str) -> dict | None:
