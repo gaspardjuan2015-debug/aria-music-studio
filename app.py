@@ -8,6 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from instrument_pitch import ready as instruments_ready, MODEL_ID, MODEL_LABEL, STEM_EXPORTS
+import model_hub
 
 ROOT = Path(__file__).resolve().parent
 DATA = ROOT / 'data'
@@ -154,17 +155,90 @@ def ensure_disk_space(min_mb, task_label):
 def clean_download_stem(title):
     return re.sub(r'[<>:"/\\|?*\x00-\x1f]', '_', Path(title or 'Aria').stem).strip(' .')[:75] or 'Aria'
 
+class ModelDownloadRequest(BaseModel):
+    id: str
+
+class CustomDirRequest(BaseModel):
+    path: str = ''
+
+class OpenModelFolderRequest(BaseModel):
+    target: str = 'models'
+
+def _public_models():
+    return [
+        {k: v for k, v in item.items() if k != 'model_dir'}
+        for item in model_hub.discover_models(ROOT, DATA)
+    ]
+
 @app.get('/api/config')
 def config():
+    models = _public_models()
+    settings = model_hub.load_settings(DATA)
+    default_entry = next((m for m in models if m['id'] == MODEL), None)
     return {'name':'Aria Studio','version':'1.3.2','repo_url':REPO_URL,'token':TOKEN,'pid':os.getpid(),'root':str(ROOT),'python':sys.executable,'engine':'UVR MDX-Net · '+HARDWARE['label'],'hardware':HARDWARE,
         'mdx_settings':{'segment_size':512,'overlap':'UVR Default'},
         'instrument_model':{'id':MODEL_ID,'label':MODEL_LABEL,'ready':instruments_ready(ROOT)},
-        'model':MODEL,'model_ready':(ROOT/'models'/MODEL).exists(),
-        'models':[{'id':name,**info,'ready':(ROOT/'models'/name).exists()} for name,info in MODELS.items()],
+        'model':MODEL,'model_ready':bool(default_entry and default_entry['ready']),
+        'models':models,
+        'recommended_models':model_hub.recommended_status(ROOT, DATA),
+        'custom_models_dir':settings.get('custom_models_dir',''),
+        'model_download':model_hub.DOWNLOADER.status(),
         'rubberband_ready':(ROOT/'bin/rubberband.exe').exists(),
         'disk_free_mb':int(disk_free_mb(DATA)),
         'min_disk_mb':{'upload':MIN_DISK_UPLOAD_MB,'original':MIN_DISK_ORIGINAL_MB,'direct':MIN_DISK_DIRECT_MB,'stems':MIN_DISK_STEMS_MB},
         'output_dir':str(DATA), 'max_mb':500}
+
+@app.get('/api/models')
+def list_models():
+    settings = model_hub.load_settings(DATA)
+    return {
+        'models': _public_models(),
+        'recommended': model_hub.recommended_status(ROOT, DATA),
+        'custom_models_dir': settings.get('custom_models_dir', ''),
+        'instrument_model': {'id': MODEL_ID, 'label': MODEL_LABEL, 'ready': instruments_ready(ROOT)},
+        'download': model_hub.DOWNLOADER.status(),
+        'disk_free_mb': int(disk_free_mb(DATA)),
+    }
+
+@app.post('/api/models/download')
+def download_model(req: ModelDownloadRequest):
+    try:
+        return model_hub.DOWNLOADER.start(ROOT, DATA, req.id)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    except RuntimeError as exc:
+        code = 507 if '硬碟剩餘空間不足' in str(exc) else 409
+        raise HTTPException(code, str(exc))
+
+@app.post('/api/models/download/cancel')
+def cancel_model_download():
+    return model_hub.DOWNLOADER.cancel()
+
+@app.post('/api/models/custom-dir')
+def set_custom_models_dir(req: CustomDirRequest):
+    try:
+        clean = model_hub.validate_custom_dir(req.path)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    saved = model_hub.save_settings(DATA, {'custom_models_dir': clean})
+    return {
+        'custom_models_dir': saved['custom_models_dir'],
+        'models': _public_models(),
+        'recommended': model_hub.recommended_status(ROOT, DATA),
+    }
+
+@app.post('/api/models/open-folder')
+def open_model_folder(req: OpenModelFolderRequest):
+    if req.target == 'custom':
+        custom = model_hub.load_settings(DATA).get('custom_models_dir', '')
+        if not custom or not Path(custom).is_dir():
+            raise HTTPException(404, '尚未設定有效的自訂模型資料夾')
+        os.startfile(custom)
+        return {'ok': True}
+    target = ROOT / 'models'
+    target.mkdir(parents=True, exist_ok=True)
+    os.startfile(str(target))
+    return {'ok': True}
 
 @app.post('/api/upload')
 async def upload(file: UploadFile = File(...)):
@@ -200,8 +274,14 @@ def create_job(job: Job):
     if job.action=='accompaniment':
         if job.pitch_mode=='stems' and not instruments_ready(ROOT): raise HTTPException(400,f'找不到樂器分軌模型（SCNet XL IHF），請先至 GitHub（{REPO_URL}）下載對應模型並放入 models/scnet_xl_ihf/，或關閉實驗開關')
         if job.format not in ('wav','flac','mp3'): raise HTTPException(400,'匯出格式不支援')
-        if job.model not in MODELS: raise HTTPException(400,'此模型尚未支援，請選擇工作區中的已驗證模型')
-        if not (ROOT/'models'/job.model).exists(): raise HTTPException(400,f'找不到模型檔案（{job.model}），請先至 GitHub（{REPO_URL}）依 README 說明下載對應模型並放入 models/ 資料夾')
+        if job.model not in MODELS:
+            entry = model_hub.resolve_model_entry(ROOT, DATA, job.model)
+            if not entry:
+                raise HTTPException(400,'此模型尚未支援或不在模型資料夾內，請先於引擎設定確認。')
+        else:
+            entry = model_hub.resolve_model_entry(ROOT, DATA, job.model)
+        if not entry or not entry.get('ready'):
+            raise HTTPException(400,f'找不到模型檔案（{job.model}），請先至 GitHub（{REPO_URL}）依 README 說明下載對應模型並放入 models/ 資料夾')
     ensure_disk_space(required_disk_mb(job.action, job.pitch_mode), '下載原曲' if job.action=='original' else ('樂器分軌伴奏製作' if job.pitch_mode=='stems' else '製作伴奏'))
     with lock:
         if has_active_job(): raise HTTPException(409,'已有工作正在處理')
@@ -271,8 +351,9 @@ def stem_availability(path, spec, state):
     for key,(label,filename) in STEM_EXPORTS.items():
         f=stem_file(path,filename)
         if f:
+            stem_semi = 0 if (key=='drums' or state.get('stem_pitch_applied') is False) else spec['semitones']
             result['stem_tracks'].append({'id':key,'label':label,'filename':filename,'bytes':f.stat().st_size,
-                'semitones':0 if key=='drums' else spec['semitones']})
+                'semitones':stem_semi})
     result['stems_zip_available']=len(result['stem_tracks'])==4 and stem_file(path,'樂器分軌.zip') is not None
     return result
 
@@ -310,7 +391,10 @@ def retry(jid: str):
     pitch_mode=spec.get('pitch_mode','direct')
     if action=='accompaniment':
         if pitch_mode=='stems' and not instruments_ready(ROOT): raise HTTPException(400,f'找不到樂器分軌模型（SCNet XL IHF），請先至 GitHub（{REPO_URL}）下載對應模型並放入 models/scnet_xl_ihf/')
-        if spec.get('model') and not (ROOT/'models'/spec['model']).exists(): raise HTTPException(400,f'找不到模型檔案（{spec["model"]}），請先至 GitHub（{REPO_URL}）依 README 說明下載對應模型並放入 models/ 資料夾')
+        if spec.get('model'):
+            entry = model_hub.resolve_model_entry(ROOT, DATA, spec['model'])
+            if not entry or not entry.get('ready'):
+                raise HTTPException(400,f'找不到模型檔案（{spec["model"]}），請先至 GitHub（{REPO_URL}）依 README 說明下載對應模型並放入 models/ 資料夾')
     ensure_disk_space(required_disk_mb(action, pitch_mode), '下載原曲' if action=='original' else ('樂器分軌伴奏製作' if pitch_mode=='stems' else '製作伴奏'))
     with lock:
         if read_status(path)['state']=='complete': raise HTTPException(400,'已完成，請建立新的製作版本')

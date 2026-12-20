@@ -6,7 +6,7 @@ import shutil
 import sys
 import time
 import zipfile
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from scnet_engine import MODEL_ID, MODEL_LABEL, SOURCES, ready, separate
@@ -86,64 +86,43 @@ def process(root, path, spec, device, update, command):
                 update(stage='樂器 GPU 處理失敗，改用 CPU',instrument_fallback_reason=str(exc)[-500:])
                 metrics=separate(root,source,stems,'cpu',update)
         update(**metrics,direct_pitch_seconds=direct_seconds,direct_overlapped_with_scnet=overlap_direct)
-        # Preserve all components. Fold the model's reconstruction residual into
-        # other, leaving drums untouched and preventing loss at recombination.
+        # Preserve all components. Build non_drums via exact phase cancellation
+        # (original - drums) so bass/guitar/piano/backing-vocals stay together
+        # with zero reconstruction loss and shift in one unified R3 pass.
         total=np.zeros_like(original)
-        other=None
+        stems_map={}
         for name in SOURCES:
             samples,sr=sf.read(stems/(name+'.wav'),dtype='float32',always_2d=True)
             if sr!=rate or samples.shape!=original.shape: raise RuntimeError('分軌長度或聲道不符')
             total+=samples
-            if name=='other': other=samples
+            stems_map[name]=samples
         residual=original-total
+        drums=stems_map['drums']
+        non_drums=original-drums
         sf.write(stems/'residual.wav',residual,rate,subtype='FLOAT')
-        sf.write(stems/'other_complete.wav',other+residual,rate,subtype='FLOAT')
-        del other,total
+        sf.write(stems/'other_complete.wav',stems_map['other']+residual,rate,subtype='FLOAT')
+        sf.write(stems/'non_drums.wav',non_drums,rate,subtype='FLOAT')
+        del total
 
         stems_pitch_started=time.perf_counter()
         stem_pitch_details={}
-        # Drums are kept at original pitch (instant copy); shift remaining 3 stems in parallel.
-        t_drum=time.perf_counter()
-        pitch_file(root,stems/'drums.wav',stems/'drums_shifted.wav',0,frames,command)
-        stem_pitch_details['drums']=round(time.perf_counter()-t_drum,3)
-
-        shift_targets=[name for name in SOURCES if name!='drums']
         if semitones:
-            max_workers=min(len(shift_targets),max(1,(os.cpu_count() or 2)//2))
-            update(stage=f'R3 高品質並行轉調（0/{len(shift_targets)}）',step=2,progress=25.0)
-            def shift_one(name):
-                t0=time.perf_counter()
-                src=stems/('other_complete.wav' if name=='other' else name+'.wav')
-                dst=stems/(name+'_shifted.wav')
-                pitch_file(root,src,dst,semitones,frames,command)
-                return name,round(time.perf_counter()-t0,3)
-            done=0
-            with ThreadPoolExecutor(max_workers=max_workers) as pool:
-                futures=[pool.submit(shift_one,name) for name in shift_targets]
-                for future in as_completed(futures):
-                    name,secs=future.result()
-                    stem_pitch_details[name]=secs
-                    done+=1
-                    update(stage=f'R3 高品質並行轉調（{done}/{len(shift_targets)} · {name}）',step=2,
-                           progress=round((done+1)/len(SOURCES)*100,1))
+            update(stage='R3 高品質轉調 · 無鼓伴奏（反向相消）',step=2,progress=None)
+            t_nd=time.perf_counter()
+            pitch_file(root,stems/'non_drums.wav',stems/'non_drums_shifted.wav',semitones,frames,command)
+            nd_secs=round(time.perf_counter()-t_nd,3)
+            stem_pitch_details['non_drums']=nd_secs
+            non_drums_shifted,_=sf.read(stems/'non_drums_shifted.wav',dtype='float32',always_2d=True)
+            mixed=drums+non_drums_shifted
+            del non_drums_shifted
         else:
-            for i,name in enumerate(shift_targets,1):
-                t0=time.perf_counter()
-                src=stems/('other_complete.wav' if name=='other' else name+'.wav')
-                dst=stems/(name+'_shifted.wav')
-                pitch_file(root,src,dst,0,frames,command)
-                stem_pitch_details[name]=round(time.perf_counter()-t0,3)
-                update(stage=f'複製原調分軌（{i}/{len(shift_targets)}）',step=2,
-                       progress=round((i+1)/len(SOURCES)*100,1))
-
-        # Mix in deterministic SOURCES order for bit-exact equivalence with sequential sum.
-        mixed=np.zeros_like(original)
-        for name in SOURCES:
-            samples,_=sf.read(stems/(name+'_shifted.wav'),dtype='float32',always_2d=True)
-            mixed+=samples
+            stem_pitch_details['non_drums']=0.0
+            mixed=original.copy()
+        del non_drums
         sf.write(path/'remixed.wav',mixed,rate,subtype='FLOAT')
         update(residual_rms=float(np.sqrt(np.mean(residual.astype('float64')**2))),
-               components=['drums','bass','other + reconstruction residual','vocals'],drums_pitch_applied=False,
+               components=['drums','original - drums (phase cancellation)'],drums_pitch_applied=False,
+               drum_mix_method='phase_cancellation',stem_pitch_applied=False,
                stems_pitch_seconds=round(time.perf_counter()-stems_pitch_started,3),
                stem_pitch_details=stem_pitch_details)
     else:
@@ -160,27 +139,7 @@ def process(root, path, spec, device, update, command):
             samples,sr=sf.read(path/(name+'.wav'),dtype='float32',always_2d=True)
             sf.write(path/(name+'.wav'),samples*gain,sr,subtype='FLOAT')
     if experimental:
-        stem_export_started=time.perf_counter()
-        update(stage='準備樂器分軌下載',progress=None)
-        exports=path/'stem_exports';exports.mkdir(exist_ok=True)
-        for name,(_,filename) in STEM_EXPORTS.items():
-            samples,sr=sf.read(path/'instruments'/(name+'_shifted.wav'),dtype='float32',always_2d=True)
-            # Match B's shared gain, keeping floating point headroom on each stem.
-            sf.write(exports/filename,align(samples,frames)*gain,sr,subtype='FLOAT')
-        archive=exports/'樂器分軌.zip'
-        temporary=exports/'stems.tmp'
-        with zipfile.ZipFile(temporary,'w',compression=zipfile.ZIP_STORED,allowZip64=True) as z:
-            for _,filename in STEM_EXPORTS.values():z.write(exports/filename,arcname=filename)
-        for attempt in range(8):
-            try:
-                temporary.replace(archive)
-                break
-            except (PermissionError, OSError):
-                if attempt == 7:
-                    raise
-                time.sleep(min(0.05 * (attempt + 1), 0.3))
-        update(stem_exports_version=1,zero_pitch=not bool(semitones),
-               stem_export_seconds=round(time.perf_counter()-stem_export_started,3))
+        update(stem_exports_version=0,zero_pitch=not bool(semitones))
     shutil.copy2(path/('remixed.wav' if experimental else 'direct.wav'),path/'preview.wav')
     update(ab_available=experimental,comparison_gain=gain,gain_reduction_db=round(-20*np.log10(gain),2),
            output_frames=frames,output_channels=2,output_samplerate=rate,

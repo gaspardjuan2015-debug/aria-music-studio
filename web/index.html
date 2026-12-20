@@ -234,7 +234,7 @@
             <strong>第二階段 · 樂器分軌轉調 <span class="tag">實驗</span></strong>
             <p id="stemHint">關閉：整首 R3 高品質轉調</p>
             <p id="stemDetail" class="stem-detail" hidden>
-              先完成 UVR 去人聲，再以 SCNet XL IHF 拆出四軌：鼓保持原調，貝斯／其他（含重建殘差）／殘留人聲各自轉調並無損混回。
+              先完成去人聲，再以 SCNet XL IHF 抓出鼓軌，用「原伴奏 − 鼓」反向相消取得無鼓伴奏後一次轉調，再混回原調鼓。
             </p>
             <small id="stemReady" class="stem-ready">檢查樂器模型</small>
           </div>
@@ -331,7 +331,7 @@
               <button type="button" data-track="instrumental" disabled>原調伴奏</button>
               <button type="button" data-track="preview" class="sel" disabled>轉調伴奏</button>
               <button type="button" data-track="direct" hidden disabled>A · 整首</button>
-              <button type="button" data-track="remixed" hidden disabled>B · 分軌</button>
+              <button type="button" data-track="remixed" hidden disabled>B · 相消保鼓</button>
             </div>
           </div>
 
@@ -372,30 +372,6 @@
           <audio id="audio" preload="metadata"></audio>
         </div>
 
-        <!-- Option A Borderless 4-Stem Accordion Drawer -->
-        <div id="stemsPanel" class="stems-drawer-wrap" hidden aria-labelledby="stemsHeading">
-          <div class="stems-head-row">
-            <button type="button" class="stem-drawer-toggle" id="drawerToggle" aria-expanded="false" aria-controls="stemCollapse">
-              <span class="drawer-title-group">
-                <strong id="stemsHeading">四軌樂器獨立試聽與下載</strong>
-                <span id="stemsSummary" class="stems-summary"></span>
-              </span>
-              <span class="drawer-indicator">
-                <span id="drawerArrow">展開</span>
-                <svg class="drawer-plus" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M8 3v10M3 8h10"/></svg>
-              </span>
-            </button>
-            <a class="btn-pill-light sm-dl-zip" id="stemsDownload" download="樂器分軌.zip">全部下載 ZIP ↓</a>
-          </div>
-          <div class="collapse" id="stemCollapse">
-            <div class="collapse-inner">
-              <div id="stemTracks" class="stem-grid"></div>
-              <p id="stemsMissing" class="stem-error" hidden>部分音軌已移除，目前僅顯示可用音軌，無法全部下載。</p>
-              <p class="stems-foot">SCNet XL IHF 四軌 · 44.1 kHz / 32-bit float WAV · 可無損混回</p>
-            </div>
-          </div>
-        </div>
-
         <div class="card-footer">
           <button type="button" class="btn-text" data-goto="2">← 返回調整調性</button>
           <button type="button" class="btn-pill-light" id="newSongBtn">＋ 製作新歌曲</button>
@@ -418,31 +394,61 @@
 
   <div id="toast" role="status" hidden></div>
 
-  <!-- Settings Modal -->
+  <!-- Settings Modal (Categorized BBF Tabs) -->
   <dialog id="settings">
     <div class="dialog-top">
       <h2>引擎與偏好設定</h2>
       <button class="circ close-circ" id="closeSettings" type="button" aria-label="關閉設定">×</button>
     </div>
     <p class="dialog-lead">所有分離與轉調運算皆於本機完成，絕不上傳音訊檔案。</p>
-    <div class="setting-line"><span>第一階段模型</span><strong>Inst HQ 3 / KARA 2</strong></div>
-    <div class="setting-line"><span>樂器分軌模型</span><strong>SCNet XL IHF（四軌）</strong></div>
-    <div class="setting-line"><span>轉調引擎</span><strong>Rubber Band 4.0 · R3</strong></div>
-    <div class="setting-line"><span>GPU 支援範圍</span><strong>NVIDIA GTX 16 / RTX 20 系以上</strong></div>
-    <div class="setting-line"><span>磁碟剩餘空間</span><strong id="diskFreeInfo">讀取中…</strong></div>
-    <div class="setting-line">
-      <label for="reduceMotion">減少動態效果</label>
-      <input type="checkbox" id="reduceMotion">
+    <div class="tabs seg-group settings-tabs" id="settingsTabs" role="tablist" aria-label="設定分類">
+      <span class="seg-thumb" aria-hidden="true"></span>
+      <button type="button" class="sel" role="tab" aria-selected="true" data-stab="models">模型庫</button>
+      <button type="button" role="tab" aria-selected="false" data-stab="engine">引擎</button>
+      <button type="button" role="tab" aria-selected="false" data-stab="general">一般</button>
     </div>
-    <div class="setting-block">
-      <span class="setting-caption">檔案保存位置</span>
-      <code id="outputPath"></code>
-      <p class="source-note">每次製作皆獨立保存原曲、伴奏與匯出檔，可點擊播放器旁的資料夾圖示開啟。</p>
+
+    <div class="settings-pane active" data-spane="models" role="tabpanel">
+      <div class="hub-head">
+        <span class="setting-caption">推薦模型庫 · HF / GitHub 直連下載</span>
+        <button type="button" class="btn-text hub-open-btn" id="openModelsDir">開啟 models/ 資料夾 ↗</button>
+      </div>
+      <div id="recommendedModels" class="hub-list"></div>
+      <div class="hub-custom">
+        <span class="setting-caption">自訂模型資料夾（支援 .onnx / .ckpt＋.yaml / .pth，可直接指向 UVR models）</span>
+        <div class="custom-dir-row">
+          <input type="text" id="customModelsInput" placeholder="例如 D:\Ultimate Vocal Remover\models" autocomplete="off">
+          <button type="button" class="btn-pill-light hub-sm-btn" id="applyCustomDir">套用</button>
+          <button type="button" class="btn-text" id="clearCustomDir">清除</button>
+        </div>
+        <p id="customDirMsg" class="hub-msg" hidden></p>
+      </div>
+      <p class="hub-note">權重不隨程式內建打包，由本機直接向公開來源下載，授權以原作者頁面為準。顯卡 &lt; 6 GB 或 CPU 環境建議改用輕量 <code>Inst HQ 3</code> / <code>KARA 2</code>（.onnx）。</p>
     </div>
-    <div class="setting-links">
-      <a href="https://github.com/gaspardjuan2015-debug/aria-music-studio" target="_blank" rel="noopener noreferrer">GitHub</a>
-      <a href="https://github.com/gaspardjuan2015-debug/aria-music-studio/blob/main/docs/PRD.md" target="_blank" rel="noopener noreferrer">PRD 規格書</a>
-      <a href="https://github.com/gaspardjuan2015-debug/aria-music-studio/blob/main/THIRD-PARTY-NOTICES.md" target="_blank" rel="noopener noreferrer">授權聲明</a>
+
+    <div class="settings-pane" data-spane="engine" role="tabpanel" hidden>
+      <div class="setting-line"><span>第一階段模型</span><strong>Inst HQ 3 / KARA 2 / RoFormer</strong></div>
+      <div class="setting-line"><span>保鼓轉調引擎</span><strong>SCNet XL IHF（反向相消法）</strong></div>
+      <div class="setting-line"><span>轉調引擎</span><strong>Rubber Band 4.0 · R3</strong></div>
+      <div class="setting-line"><span>GPU 支援範圍</span><strong>NVIDIA GTX 16 / RTX 20 系以上</strong></div>
+      <div class="setting-line"><span>磁碟剩餘空間</span><strong id="diskFreeInfo">讀取中…</strong></div>
+    </div>
+
+    <div class="settings-pane" data-spane="general" role="tabpanel" hidden>
+      <div class="setting-line">
+        <label for="reduceMotion">減少動態效果</label>
+        <input type="checkbox" id="reduceMotion">
+      </div>
+      <div class="setting-block">
+        <span class="setting-caption">檔案保存位置</span>
+        <code id="outputPath"></code>
+        <p class="source-note">每次製作皆獨立保存原曲、伴奏與匯出檔，可點擊播放器旁的資料夾圖示開啟。</p>
+      </div>
+      <div class="setting-links">
+        <a href="https://github.com/gaspardjuan2015-debug/aria-music-studio" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://github.com/gaspardjuan2015-debug/aria-music-studio/blob/main/docs/PRD.md" target="_blank" rel="noopener noreferrer">PRD 規格書</a>
+        <a href="https://github.com/gaspardjuan2015-debug/aria-music-studio/blob/main/THIRD-PARTY-NOTICES.md" target="_blank" rel="noopener noreferrer">授權聲明</a>
+      </div>
     </div>
   </dialog>
 </body>

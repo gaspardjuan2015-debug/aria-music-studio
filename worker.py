@@ -154,6 +154,12 @@ def main(path):
         from audio_separator.separator import Separator
         import torch
         import onnxruntime as ort
+        from model_hub import resolve_model_entry
+        model_entry=resolve_model_entry(ROOT,ROOT/'data',spec['model'])
+        if not model_entry or not model_entry.get('ready'):
+            raise RuntimeError(f'找不到模型檔案（{spec["model"]}），請先於設定中下載或放入模型資料夾。')
+        model_dir=Path(model_entry['model_dir'])
+        model_arch=model_entry.get('arch','mdx')
         torch.set_num_threads(4)
         torch.backends.cuda.matmul.allow_tf32=False
         torch.backends.cudnn.allow_tf32=False
@@ -161,54 +167,78 @@ def main(path):
         fallback=None
         if spec.get('compute','auto')!='cpu' and torch.cuda.is_available():
             try:
-                if hasattr(ort,'preload_dlls'): ort.preload_dlls()
-                if 'CUDAExecutionProvider' not in ort.get_available_providers():
-                    raise RuntimeError('ONNX CUDA 引擎不可用')
+                if model_arch=='mdx':
+                    if hasattr(ort,'preload_dlls'): ort.preload_dlls()
+                    if 'CUDAExecutionProvider' not in ort.get_available_providers():
+                        raise RuntimeError('ONNX CUDA 引擎不可用')
                 (torch.ones(4,device='cuda')*2).sum().item()
                 device='cuda'
             except Exception as exc:
                 fallback=str(exc)[:500]
+        def _mdxc_batch_size(target):
+            if target!='cuda': return 1
+            try:
+                free_mb=torch.cuda.mem_get_info(0)[0]/(1024*1024)
+                return 2 if free_mb>=9000 else 1
+            except Exception:
+                return 1
         def load_separator(target):
-            sep=Separator(model_file_dir=str(ROOT/'models'),output_dir=str(path/'stems'),
+            common_kwargs=dict(
+                model_file_dir=str(model_dir),output_dir=str(path/'stems'),
                 output_format='WAV',output_single_stem='Instrumental',sample_rate=44100,info_only=True,
-                mdx_params={'hop_length':1024,'segment_size':512,'overlap':0.25,'batch_size':1,'enable_denoise':False})
+                mdx_params={'hop_length':1024,'segment_size':512,'overlap':0.25,'batch_size':1,'enable_denoise':False},
+                mdxc_params={'segment_size':256,'override_model_segment_size':False,'batch_size':_mdxc_batch_size(target),'overlap':4,'pitch_shift':0},
+                use_autocast=(target=='cuda' and model_arch=='mdxc'),
+            )
+            sep=Separator(**common_kwargs)
             sep.torch_device_cpu=torch.device('cpu')
             sep.torch_device=torch.device(target)
             sep.onnx_execution_provider=[('CUDAExecutionProvider',{'device_id':0,'cudnn_conv_algo_search':'HEURISTIC','use_tf32':'0'})] if target=='cuda' else ['CPUExecutionProvider']
             sep.load_model(spec['model'])
-            mdx=sep.model_instance
-            # UVR classic MDX Default: step = hop*(segment-1) - n_fft.
-            # audio-separator computes int((1-overlap)*chunk_size); Fraction
-            # preserves that integer exactly, without rounding a percentage.
-            chunk=mdx.hop_length*(mdx.segment_size-1)
-            mdx.overlap=Fraction(mdx.n_fft,chunk)
-            exact_step=int((1-mdx.overlap)*chunk)
-            assert exact_step==chunk-mdx.n_fft and exact_step>0
-            update(mdx_segment_size=mdx.segment_size,mdx_overlap_mode='UVR Default',
-                   mdx_n_fft=mdx.n_fft,mdx_chunk_samples=chunk,mdx_step_samples=exact_step,
-                   mdx_overlap_fraction=str(mdx.overlap),mdx_overlap_ratio=float(mdx.overlap),
-                   mdx_native_dim_t=mdx.dim_t)
-            runner=sep.model_instance.model_run
-            sessions=[c.cell_contents for c in (getattr(runner,'__closure__',None) or ()) if isinstance(c.cell_contents,ort.InferenceSession)]
-            if sessions:
-                providers=sessions[0].get_providers()
-                if target=='cuda' and 'CUDAExecutionProvider' not in providers:
-                    raise RuntimeError('模型未能啟用 CUDA，改用 CPU')
+            if model_arch=='mdx':
+                mdx=sep.model_instance
+                # UVR classic MDX Default: step = hop*(segment-1) - n_fft.
+                # audio-separator computes int((1-overlap)*chunk_size); Fraction
+                # preserves that integer exactly, without rounding a percentage.
+                chunk=mdx.hop_length*(mdx.segment_size-1)
+                mdx.overlap=Fraction(mdx.n_fft,chunk)
+                exact_step=int((1-mdx.overlap)*chunk)
+                assert exact_step==chunk-mdx.n_fft and exact_step>0
+                update(mdx_segment_size=mdx.segment_size,mdx_overlap_mode='UVR Default',
+                       mdx_n_fft=mdx.n_fft,mdx_chunk_samples=chunk,mdx_step_samples=exact_step,
+                       mdx_overlap_fraction=str(mdx.overlap),mdx_overlap_ratio=float(mdx.overlap),
+                       mdx_native_dim_t=mdx.dim_t)
+                runner=sep.model_instance.model_run
+                sessions=[c.cell_contents for c in (getattr(runner,'__closure__',None) or ()) if isinstance(c.cell_contents,ort.InferenceSession)]
+                if sessions:
+                    providers=sessions[0].get_providers()
+                    if target=='cuda' and 'CUDAExecutionProvider' not in providers:
+                        raise RuntimeError('模型未能啟用 CUDA，改用 CPU')
+                else:
+                    providers=['PyTorch '+str(next(runner.parameters()).device)]
+                    if target=='cuda' and not providers[0].startswith('PyTorch cuda'):
+                        raise RuntimeError('模型未載入 GPU')
+                    observed=[False]
+                    def record_inference(module, inputs, output):
+                        if not observed[0]:
+                            update(mdx_inference_device=str(output.device),mdx_inference_dtype=str(output.dtype),
+                                   mdx_inference_frames=inputs[0].shape[-1])
+                            observed[0]=True
+                    runner.register_forward_hook(record_inference)
+                engine_prefix='UVR MDX-Net'
+            elif model_arch=='mdxc':
+                providers=['PyTorch '+target]
+                engine_prefix='RoFormer / MDXC'
+                update(stage='載入 RoFormer 模型',mdx_segment_size=None,mdx_overlap_mode='MDXC overlap 4')
             else:
-                providers=['PyTorch '+str(next(runner.parameters()).device)]
-                if target=='cuda' and not providers[0].startswith('PyTorch cuda'):
-                    raise RuntimeError('模型未載入 GPU')
-                observed=[False]
-                def record_inference(module, inputs, output):
-                    if not observed[0]:
-                        update(mdx_inference_device=str(output.device),mdx_inference_dtype=str(output.dtype),
-                               mdx_inference_frames=inputs[0].shape[-1])
-                        observed[0]=True
-                runner.register_forward_hook(record_inference)
-            update(compute=target,providers=providers,gpu=torch.cuda.get_device_name(0) if target=='cuda' else None,
-                   engine='UVR MDX-Net · '+('GPU · '+torch.cuda.get_device_name(0) if target=='cuda' else 'CPU'),
+                providers=['PyTorch '+target]
+                engine_prefix='VR Arch'
+                update(mdx_segment_size=None,mdx_overlap_mode='VR Default')
+            update(compute=target,providers=providers,model_arch=model_arch,
+                   gpu=torch.cuda.get_device_name(0) if target=='cuda' else None,
+                   engine=f'{engine_prefix} · '+('GPU · '+torch.cuda.get_device_name(0) if target=='cuda' else 'CPU'),
                    fallback_reason=fallback)
-            print('ARIA_COMPUTE',target,providers,flush=True)
+            print('ARIA_COMPUTE',model_arch,target,providers,flush=True)
             return sep
         load_started=time.perf_counter()
         try:
@@ -219,13 +249,13 @@ def main(path):
             update(stage='GPU 無法使用，改用 CPU',fallback_reason=fallback)
             separator=load_separator('cpu')
         update(model_load_seconds=round(time.perf_counter()-load_started,3))
-        # The pinned MDX implementation exposes its actual completed chunk loop.
-        # Report each pass separately; never synthesize a whole-job percentage.
+        # Hook real chunk progress loops for MDX and MDXC (RoFormer) architectures.
         import audio_separator.separator.architectures.mdx_separator as mdx_module
+        import audio_separator.separator.architectures.mdxc_separator as mdxc_module
         pass_count=[0]
         def chunk_progress(iterable, **kwargs):
             pass_count[0]+=1
-            if pass_count[0]==1:
+            if model_arch=='mdx' and pass_count[0]==1:
                 observed_step=getattr(iterable,'step',None)
                 expected_step=state.get('mdx_step_samples')
                 update(
@@ -244,6 +274,7 @@ def main(path):
                 if count>0:
                     update(stage=label,progress=round((index+1)/count*100,1))
         mdx_module.tqdm=chunk_progress
+        mdxc_module.tqdm=chunk_progress
         update(stage='提取純伴奏',progress=None)
         separation_started=time.perf_counter()
         try:
@@ -266,7 +297,9 @@ def main(path):
             outputs=separator.separate(str(original))
         update(separation_seconds=round(time.perf_counter()-separation_started,3))
         candidates=[Path(x) if Path(x).is_absolute() else path/'stems'/x for x in outputs]
-        stem=next((x for x in candidates if x.exists() and 'instrumental' in x.name.lower()),None)
+        stem=next((x for x in candidates if x.exists() and any(k in x.name.lower() for k in ('instrumental','no_vocals','(other)'))),None)
+        if stem is None and len(candidates)==1 and candidates[0].exists():
+            stem=candidates[0]
         if stem is None: raise RuntimeError('模型未產生伴奏軌，請查看工作記錄。')
         shutil.copy2(stem,path/'instrumental.wav')
         del separator
